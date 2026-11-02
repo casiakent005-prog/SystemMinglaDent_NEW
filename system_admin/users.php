@@ -7,6 +7,39 @@ $csrfToken = clinicPortalCsrfToken();
 $message = '';
 $messageType = 'success';
 
+// Search and filter parameters
+$search = trim($_GET['search'] ?? '');
+$roleFilter = $_GET['role'] ?? '';
+$statusFilter = $_GET['status'] ?? '';
+$clinicFilter = $_GET['clinic'] ?? '';
+
+// Build query with filters
+$where = ['1=1'];
+$params = [];
+
+if ($search !== '') {
+    $where[] = "(au.name LIKE ? OR au.email LIKE ?)";
+    $searchParam = "%$search%";
+    $params = array_merge($params, [$searchParam, $searchParam]);
+}
+
+if ($roleFilter !== '' && in_array($roleFilter, ['admin', 'clinic', 'patient'], true)) {
+    $where[] = "au.role = ?";
+    $params[] = $roleFilter;
+}
+
+if ($statusFilter !== '' && in_array($statusFilter, ['active', 'inactive', 'pending'], true)) {
+    $where[] = "au.status = ?";
+    $params[] = $statusFilter;
+}
+
+if ($clinicFilter !== '' && is_numeric($clinicFilter)) {
+    $where[] = "cs.clinic_id = ?";
+    $params[] = (int) $clinicFilter;
+}
+
+$whereClause = implode(' AND ', $where);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     systemAdminRequireCsrf();
     $action = $_POST['action'] ?? '';
@@ -86,9 +119,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $clinics = $pdo->query("SELECT clinic_id, clinic_name FROM clinics ORDER BY clinic_name")->fetchAll();
-$users = $pdo->query("SELECT au.id, au.name, au.email, au.role, au.status, au.created_at, pp.mobile_number, GROUP_CONCAT(DISTINCT CONCAT(c.clinic_name, ' (', cs.role, ')') ORDER BY c.clinic_name SEPARATOR ', ') AS clinic_assignments FROM auth_users au LEFT JOIN patient_profiles pp ON pp.user_id = au.id LEFT JOIN clinic_staff cs ON cs.user_id = au.id LEFT JOIN clinics c ON c.clinic_id = cs.clinic_id GROUP BY au.id ORDER BY au.created_at DESC LIMIT 250")->fetchAll();
 
-systemAdminStart($admin, 'Users & staff', 'users');
+$usersQuery = "SELECT au.id, au.name, au.email, au.role, au.status, au.created_at, pp.mobile_number, GROUP_CONCAT(DISTINCT CONCAT(c.clinic_name, ' (', cs.role, ')') ORDER BY c.clinic_name SEPARATOR ', ') AS clinic_assignments FROM auth_users au LEFT JOIN patient_profiles pp ON pp.user_id = au.id LEFT JOIN clinic_staff cs ON cs.user_id = au.id LEFT JOIN clinics c ON c.clinic_id = cs.clinic_id WHERE $whereClause GROUP BY au.id ORDER BY au.created_at DESC LIMIT 250";
+
+if (!empty($params)) {
+    $stmt = $pdo->prepare($usersQuery);
+    $stmt->execute($params);
+    $users = $stmt->fetchAll();
+} else {
+    $users = $pdo->query($usersQuery)->fetchAll();
+}
+
+systemAdminStart($admin, 'Users', 'users');
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
@@ -107,11 +149,75 @@ systemAdminStart($admin, 'Users & staff', 'users');
 </section>
 
 <section class="card">
-    <h3>Platform accounts</h3>
-    <div class="table-wrap"><table><thead><tr><th>Account</th><th>Role</th><th>Clinic assignment</th><th>Status</th><th>Created</th><th>Actions</th></tr></thead><tbody>
+    <div class="week-nav"><h3>Platform accounts</h3></div>
+    <form method="get" class="actions">
+        <div class="form-field"><label for="search">Search</label><input id="search" name="search" placeholder="Name or email..." value="<?php echo clinicPortalEscape($search); ?>"></div>
+        <div class="form-field"><label for="role">Role</label><select id="role" name="role"><option value="">All</option><option value="admin" <?php echo $roleFilter === 'admin' ? 'selected' : ''; ?>>System Admin</option><option value="clinic" <?php echo $roleFilter === 'clinic' ? 'selected' : ''; ?>>Clinic Staff</option><option value="patient" <?php echo $roleFilter === 'patient' ? 'selected' : ''; ?>>Patient</option></select></div>
+        <div class="form-field"><label for="status">Status</label><select id="status" name="status"><option value="">All</option><option value="active" <?php echo $statusFilter === 'active' ? 'selected' : ''; ?>>Active</option><option value="inactive" <?php echo $statusFilter === 'inactive' ? 'selected' : ''; ?>>Inactive</option><option value="pending" <?php echo $statusFilter === 'pending' ? 'selected' : ''; ?>>Pending</option></select></div>
+        <div class="form-field"><label for="clinic">Clinic</label><select id="clinic" name="clinic"><option value="">All</option><?php foreach ($clinics as $clinic): ?><option value="<?php echo (int) $clinic['clinic_id']; ?>" <?php echo $clinicFilter === (string) $clinic['clinic_id'] ? 'selected' : ''; ?>><?php echo clinicPortalEscape($clinic['clinic_name']); ?></option><?php endforeach; ?></select></div>
+        <button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button>
+        <?php if ($search !== '' || $roleFilter !== '' || $statusFilter !== '' || $clinicFilter !== ''): ?><a class="button secondary" href="users.php">Clear</a><?php endif; ?>
+    </form>
+    <?php if (!$users): ?>
+        <p class="empty-state">No user accounts found matching your criteria.</p>
+    <?php else: ?>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Account</th>
+                    <th>Role</th>
+                    <th>Clinic assignment</th>
+                    <th>Status</th>
+                    <th>Created</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody>
     <?php foreach ($users as $user): ?>
-        <tr><td><?php echo clinicPortalEscape($user['name']); ?><br><small><?php echo clinicPortalEscape($user['email']); ?></small><?php if ($user['mobile_number']): ?><br><small><?php echo clinicPortalEscape($user['mobile_number']); ?></small><?php endif; ?></td><td><?php echo clinicPortalEscape($user['role']); ?></td><td><?php echo clinicPortalEscape($user['clinic_assignments'] ?: 'Platform'); ?></td><td><span class="badge <?php echo clinicPortalEscape($user['status']); ?>"><?php echo clinicPortalEscape($user['status']); ?></span></td><td><?php echo clinicPortalEscape(date('M j, Y', strtotime($user['created_at']))); ?></td><td><?php if ($user['role'] !== 'admin'): ?><div class="actions"><details><summary style="cursor:pointer;">Edit</summary><form method="post" class="form-grid" style="min-width:280px;margin-top:8px;"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="update_user"><input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>"><div class="form-field"><label>Name</label><input name="name" value="<?php echo clinicPortalEscape($user['name']); ?>" required></div><div class="form-field"><label>Email</label><input name="email" type="email" value="<?php echo clinicPortalEscape($user['email']); ?>" required></div><button class="button secondary" type="submit">Save</button></form></details><form method="post"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="set_user_status"><input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>"><input type="hidden" name="status" value="<?php echo $user['status'] === 'active' ? 'inactive' : 'active'; ?>"><button class="button <?php echo $user['status'] === 'active' ? 'danger' : 'secondary'; ?>" type="submit"><?php echo $user['status'] === 'active' ? 'Deactivate' : 'Reactivate'; ?></button></form></div><?php else: ?>Protected<?php endif; ?></td></tr>
+        <tr>
+            <td>
+                <?php echo clinicPortalEscape($user['name']); ?><br>
+                <small><?php echo clinicPortalEscape($user['email']); ?></small>
+                <?php if ($user['mobile_number']): ?>
+                    <br><small><?php echo clinicPortalEscape($user['mobile_number']); ?></small>
+                <?php endif; ?>
+            </td>
+            <td><?php echo clinicPortalEscape($user['role']); ?></td>
+            <td><?php echo clinicPortalEscape($user['clinic_assignments'] ?: 'Platform'); ?></td>
+            <td><span class="badge <?php echo clinicPortalEscape($user['status']); ?>"><?php echo clinicPortalEscape($user['status']); ?></span></td>
+            <td><?php echo clinicPortalEscape(date('M j, Y', strtotime($user['created_at']))); ?></td>
+            <td>
+                <?php if ($user['role'] !== 'admin'): ?>
+                    <div class="actions">
+                        <details>
+                            <summary style="cursor:pointer;">Edit</summary>
+                            <form method="post" class="form-grid" style="min-width:280px;margin-top:8px;">
+                                <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
+                                <input type="hidden" name="action" value="update_user">
+                                <input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>">
+                                <div class="form-field"><label>Name</label><input name="name" value="<?php echo clinicPortalEscape($user['name']); ?>" required></div>
+                                <div class="form-field"><label>Email</label><input name="email" type="email" value="<?php echo clinicPortalEscape($user['email']); ?>" required></div>
+                                <button class="button secondary" type="submit">Save</button>
+                            </form>
+                        </details>
+                        <form method="post">
+                            <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
+                            <input type="hidden" name="action" value="set_user_status">
+                            <input type="hidden" name="user_id" value="<?php echo (int) $user['id']; ?>">
+                            <input type="hidden" name="status" value="<?php echo $user['status'] === 'active' ? 'inactive' : 'active'; ?>">
+                            <button class="button <?php echo $user['status'] === 'active' ? 'danger' : 'secondary'; ?>" type="submit"><?php echo $user['status'] === 'active' ? 'Deactivate' : 'Reactivate'; ?></button>
+                        </form>
+                    </div>
+                <?php else: ?>
+                    Protected admin account
+                <?php endif; ?>
+            </td>
+        </tr>
     <?php endforeach; ?>
-    </tbody></table></div>
+            </tbody>
+        </table>
+    </div>
+    <?php endif; ?>
 </section>
 <?php systemAdminEnd(); ?>

@@ -8,14 +8,25 @@ $csrfToken = clinicPortalCsrfToken();
 $counts = [
     'clinics' => (int) $pdo->query("SELECT COUNT(*) FROM clinics")->fetchColumn(),
     'pending' => (int) $pdo->query("SELECT COUNT(*) FROM clinics WHERE status = 'pending'")->fetchColumn(),
+    'approved' => (int) $pdo->query("SELECT COUNT(*) FROM clinics WHERE status = 'approved'")->fetchColumn(),
     'suspended' => (int) $pdo->query("SELECT COUNT(*) FROM clinics WHERE status = 'suspended'")->fetchColumn(),
     'users' => (int) $pdo->query("SELECT COUNT(*) FROM auth_users")->fetchColumn(),
-    'active_users' => (int) $pdo->query("SELECT COUNT(*) FROM auth_users WHERE status = 'active'")->fetchColumn(),
     'appointments' => (int) $pdo->query("SELECT COUNT(*) FROM appointments")->fetchColumn(),
 ];
 
 $pendingStmt = $pdo->query("SELECT clinic_id, clinic_name, address, contact_number, email, created_at FROM clinics WHERE status = 'pending' ORDER BY created_at ASC LIMIT 8");
 $pendingClinics = $pendingStmt->fetchAll();
+
+// Get recent activities
+$recentActivities = $pdo->query("
+    SELECT l.activity_id, l.action, l.entity_type, l.entity_id, l.created_at,
+           u.name AS actor_name, c.clinic_name
+    FROM activity_logs l
+    LEFT JOIN auth_users u ON u.id = l.actor_user_id
+    LEFT JOIN clinics c ON c.clinic_id = l.clinic_id
+    ORDER BY l.created_at DESC
+    LIMIT 10
+")->fetchAll();
 
 // Get chart data
 // Appointments over last 7 days
@@ -44,12 +55,12 @@ $userDistribution = $pdo->query("
 systemAdminStart($admin, 'System Admin dashboard', 'dashboard');
 ?>
 <section class="content-grid">
-    <div class="stat-card"><div><strong><?php echo $counts['clinics']; ?></strong><span>Clinic accounts</span></div><i class="fas fa-hospital"></i></div>
-    <div class="stat-card"><div><strong><?php echo $counts['pending']; ?></strong><span>Pending approval</span></div><i class="fas fa-clock"></i></div>
-    <div class="stat-card"><div><strong><?php echo $counts['suspended']; ?></strong><span>Suspended clinics</span></div><i class="fas fa-ban"></i></div>
-    <div class="stat-card"><div><strong><?php echo $counts['users']; ?></strong><span>All user accounts</span></div><i class="fas fa-users"></i></div>
-    <div class="stat-card"><div><strong><?php echo $counts['active_users']; ?></strong><span>Active users</span></div><i class="fas fa-user-check"></i></div>
-    <div class="stat-card"><div><strong><?php echo $counts['appointments']; ?></strong><span>Platform bookings</span></div><i class="fas fa-calendar-check"></i></div>
+    <div class="stat-card"><div><strong><?php echo $counts['clinics']; ?></strong><span>Total Clinics</span></div><i class="fas fa-hospital"></i></div>
+    <div class="stat-card"><div><strong><?php echo $counts['pending']; ?></strong><span>Pending Clinics</span></div><i class="fas fa-clock"></i></div>
+    <div class="stat-card"><div><strong><?php echo $counts['approved']; ?></strong><span>Approved Clinics</span></div><i class="fas fa-check-circle"></i></div>
+    <div class="stat-card"><div><strong><?php echo $counts['suspended']; ?></strong><span>Suspended Clinics</span></div><i class="fas fa-ban"></i></div>
+    <div class="stat-card"><div><strong><?php echo $counts['users']; ?></strong><span>Total Users</span></div><i class="fas fa-users"></i></div>
+    <div class="stat-card"><div><strong><?php echo $counts['appointments']; ?></strong><span>Total Appointments</span></div><i class="fas fa-calendar-check"></i></div>
 </section>
 
 <section class="card">
@@ -58,6 +69,17 @@ systemAdminStart($admin, 'System Admin dashboard', 'dashboard');
     <div class="table-wrap"><table><thead><tr><th>Clinic</th><th>Address</th><th>Contact</th><th>Submitted</th><th></th></tr></thead><tbody>
     <?php foreach ($pendingClinics as $clinic): ?>
         <tr><td><?php echo clinicPortalEscape($clinic['clinic_name']); ?></td><td><?php echo clinicPortalEscape($clinic['address']); ?></td><td><?php echo clinicPortalEscape($clinic['contact_number']); ?><br><?php echo clinicPortalEscape($clinic['email']); ?></td><td><?php echo clinicPortalEscape(date('M j, Y', strtotime($clinic['created_at']))); ?></td><td><form method="post" action="clinics.php" class="actions"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="clinic_id" value="<?php echo (int) $clinic['clinic_id']; ?>"><button class="button" name="action" value="approve_clinic" type="submit"><i class="fas fa-check"></i> Approve</button><button class="button danger" name="action" value="suspend_clinic" type="submit"><i class="fas fa-ban"></i> Suspend</button></form></td></tr>
+    <?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
+</section>
+
+<section class="card">
+    <div class="week-nav"><h3>Recent Platform Activities</h3><a class="button-link secondary" href="activity.php">View all activities</a></div>
+    <?php if (!$recentActivities): ?><p class="empty-state">No recent activities recorded.</p><?php else: ?>
+    <div class="table-wrap"><table><thead><tr><th>Date/Time</th><th>User</th><th>Clinic</th><th>Action</th><th>Record</th></tr></thead><tbody>
+    <?php foreach ($recentActivities as $activity): ?>
+        <tr><td><?php echo clinicPortalEscape(date('M j, Y g:i A', strtotime($activity['created_at']))); ?></td><td><?php echo clinicPortalEscape($activity['actor_name'] ?: 'System'); ?></td><td><?php echo clinicPortalEscape($activity['clinic_name'] ?: 'Platform'); ?></td><td><?php echo clinicPortalEscape($activity['action']); ?></td><td><?php echo clinicPortalEscape($activity['entity_type']); ?> #<?php echo (int) $activity['entity_id']; ?></td></tr>
     <?php endforeach; ?>
     </tbody></table></div>
     <?php endif; ?>

@@ -1,9 +1,9 @@
 <?php
 require_once 'bootstrap.php';
-require_once 'layout.php';
 
 $context = clinicPortalRequireRoles(['clinic_admin', 'dentist', 'assistant']);
 $clinicId = (int) $context['clinic_id'];
+$canEditClinic = clinicPortalCanEditClinic($context);
 $message = '';
 $messageType = 'success';
 $csrfToken = clinicPortalCsrfToken();
@@ -20,6 +20,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!clinicPortalVerifyCsrf()) {
         http_response_code(419);
         exit('Your session expired. Reload the page and try again.');
+    }
+
+    if (!$canEditClinic) {
+        http_response_code(403);
+        exit('Only Clinic Admin can modify clinic information and services.');
     }
 
     $action = $_POST['action'] ?? '';
@@ -119,28 +124,31 @@ $serviceStmt = $pdo->prepare("SELECT s.service_id, s.service_name, s.description
 $serviceStmt->execute([$clinicId]);
 $services = $serviceStmt->fetchAll();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => authDestination(getCurrentUser()), 'icon' => 'fa-home'],
-    ['key' => 'clinic', 'label' => 'My clinic & services', 'href' => 'manage_clinic.php', 'icon' => 'fa-hospital'],
-];
-if ($context['portal_role'] === 'dentist') {
-    $navigation[] = ['key' => 'schedule', 'label' => 'My Schedule', 'href' => '../clinic_dentist/schedule.php', 'icon' => 'fa-calendar-alt'];
-    $navigation[] = ['key' => 'patients', 'label' => 'Patients', 'href' => '../clinic_dentist/patients.php', 'icon' => 'fa-user-injured'];
-    $navigation[] = ['key' => 'records', 'label' => 'Dental Records', 'href' => '../clinic_dentist/records.php', 'icon' => 'fa-notes-medical'];
-    $navigation[] = ['key' => 'treatments', 'label' => 'Treatment plans', 'href' => '../clinic_dentist/treatments.php', 'icon' => 'fa-tooth'];
+if ($context['staff_role'] === 'clinic_admin') {
+    require_once '../clinic_admin/layout.php';
+    clinicAdminStart($context, 'My clinic & services', 'clinic', clinicAdminNavigation('../clinic_admin/', ''));
+} elseif (($context['staff_role'] ?? '') === 'dentist' || ($context['portal_role'] ?? '') === 'dentist') {
+    require_once '../clinic_portal/layout.php';
+    clinicPortalStart($context, 'My clinic & services', 'clinic', clinicDentistNavigation('../clinic_dentist/', ''));
 } else {
-    $navigation[] = ['key' => 'patients', 'label' => 'Patients', 'href' => '../clinic_assistant/patients.php', 'icon' => 'fa-user-injured'];
-    $navigation[] = ['key' => 'appointments', 'label' => 'Appointments', 'href' => '../clinic_assistant/appointments.php', 'icon' => 'fa-calendar-alt'];
-    $navigation[] = ['key' => 'payments', 'label' => 'Payments', 'href' => '../clinic_assistant/payments.php', 'icon' => 'fa-cash-register'];
+    require_once '../clinic_portal/layout.php';
+    $assistantNav = clinicAssistantNavigation('../clinic_assistant/');
+    $navigation = [];
+    foreach ($assistantNav as $item) {
+        if (($item['key'] ?? '') === 'profile') {
+            $navigation[] = ['key' => 'clinic', 'label' => 'My clinic & services', 'href' => 'manage_clinic.php', 'icon' => 'fa-hospital'];
+        }
+        $navigation[] = $item;
+    }
+    clinicPortalStart($context, 'My clinic & services', 'clinic', $navigation);
 }
-
-clinicPortalStart($context, 'My clinic & services', 'clinic', $navigation);
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
 <section class="card">
-    <div class="week-nav"><h3>Clinic profile</h3><span class="badge <?php echo clinicPortalEscape($clinic['status']); ?>"><?php echo $clinic['status'] === 'approved' ? 'Public listing approved' : 'Pending system-admin approval'; ?></span></div>
+    <div class="week-nav"><h3>Clinic profile</h3><span class="badge <?php echo clinicPortalEscape($clinic['status']); ?>"><?php echo clinicPortalEscape($clinic['status'] === 'approved' ? 'Public listing approved' : 'Pending system-admin approval'); ?></span></div>
     <?php if ($clinic['status'] !== 'approved'): ?><p class="empty-state">You can complete the profile now. Patients can book after the system admin approves this clinic.</p><?php endif; ?>
+    <?php if ($canEditClinic): ?>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
         <input type="hidden" name="action" value="update_clinic">
@@ -152,19 +160,30 @@ clinicPortalStart($context, 'My clinic & services', 'clinic', $navigation);
         <div class="form-field full"><label for="map_location">HTTPS map link</label><input id="map_location" name="map_location" type="url" value="<?php echo clinicPortalEscape($clinic['map_location']); ?>" placeholder="https://maps.google.com/..."></div>
         <div class="form-field full"><button class="button" type="submit"><i class="fas fa-save"></i> Save clinic profile</button></div>
     </form>
+    <?php else: ?>
+    <div class="form-grid">
+        <div class="form-field"><label>Clinic name</label><div><?php echo clinicPortalEscape($clinic['clinic_name']); ?></div></div>
+        <div class="form-field"><label>Contact number</label><div><?php echo clinicPortalEscape($clinic['contact_number']); ?></div></div>
+        <div class="form-field full"><label>Address</label><div><?php echo clinicPortalEscape($clinic['address']); ?></div></div>
+        <div class="form-field"><label>Public email</label><div><?php echo clinicPortalEscape($clinic['email']); ?></div></div>
+        <div class="form-field"><label>Open days and hours</label><div><?php echo clinicPortalEscape($clinic['operating_hours']); ?></div></div>
+        <div class="form-field full"><label>Map location</label><div><?php echo $clinic['map_location'] ? '<a href="' . clinicPortalEscape($clinic['map_location']) . '" target="_blank" rel="noopener">' . clinicPortalEscape($clinic['map_location']) . '</a>' : 'Not set'; ?></div></div>
+    </div>
+    <?php endif; ?>
 </section>
 
 <section class="card">
-    <div class="week-nav"><h3>Clinic services and fees</h3><button class="button" type="button" onclick="document.getElementById('addServiceForm').scrollIntoView({behavior:'smooth'})"><i class="fas fa-plus"></i> Add service</button></div>
-    <?php if (!$services): ?><p class="empty-state">No services yet. Add one with its description, visit duration, and published clinic fee.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Service</th><th>Description</th><th>Duration</th><th>Fee</th><th>Status</th><th></th></tr></thead><tbody>
+    <div class="week-nav"><h3>Clinic services and fees</h3><?php if ($canEditClinic): ?><button class="button" type="button" onclick="document.getElementById('addServiceForm').scrollIntoView({behavior:'smooth'})"><i class="fas fa-plus"></i> Add service</button><?php endif; ?></div>
+    <?php if (!$services): ?><p class="empty-state">No services yet. <?php if ($canEditClinic): ?>Add one with its description, visit duration, and published clinic fee.<?php else: ?>Contact the Clinic Admin to add services.<?php endif; ?></p><?php else: ?>
+    <div class="table-wrap"><table><thead><tr><th>Service</th><th>Description</th><th>Duration</th><th>Fee</th><th>Status</th><?php if ($canEditClinic): ?><th></th><?php endif; ?></tr></thead><tbody>
     <?php foreach ($services as $service): ?>
-        <tr><td><?php echo clinicPortalEscape($service['service_name']); ?></td><td><?php echo clinicPortalEscape($service['description']); ?></td><td><?php echo (int) $service['duration']; ?> min</td><td><?php echo $service['amount'] === null ? 'Fee required' : '₱' . number_format((float) $service['amount'], 2); ?></td><td><span class="badge <?php echo clinicPortalEscape($service['status']); ?>"><?php echo clinicPortalEscape($service['status']); ?></span></td><td><div class="actions"><button class="button secondary" type="button" onclick="editService(<?php echo (int) $service['service_id']; ?>)"><i class="fas fa-edit"></i> Edit</button><form method="post"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="set_service_status"><input type="hidden" name="service_id" value="<?php echo (int) $service['service_id']; ?>"><input type="hidden" name="status" value="<?php echo $service['status'] === 'active' ? 'inactive' : 'active'; ?>"><button class="button secondary" type="submit"><?php echo $service['status'] === 'active' ? 'Deactivate' : 'Activate'; ?></button></form></div></td></tr>
+        <tr><td><?php echo clinicPortalEscape($service['service_name']); ?></td><td><?php echo clinicPortalEscape($service['description']); ?></td><td><?php echo (int) $service['duration']; ?> min</td><td><?php echo $service['amount'] === null ? 'Fee required' : '₱' . number_format((float) $service['amount'], 2); ?></td><td><span class="badge <?php echo clinicPortalEscape($service['status']); ?>"><?php echo clinicPortalEscape($service['status']); ?></span></td><?php if ($canEditClinic): ?><td><div class="actions"><button class="button secondary" type="button" onclick="editService(<?php echo (int) $service['service_id']; ?>)"><i class="fas fa-edit"></i> Edit</button><form method="post"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="set_service_status"><input type="hidden" name="service_id" value="<?php echo (int) $service['service_id']; ?>"><input type="hidden" name="status" value="<?php echo $service['status'] === 'active' ? 'inactive' : 'active'; ?>"><button class="button secondary" type="submit"><?php echo $service['status'] === 'active' ? 'Deactivate' : 'Activate'; ?></button></form></div></td><?php endif; ?></tr>
     <?php endforeach; ?>
     </tbody></table></div>
     <?php endif; ?>
 </section>
 
+<?php if ($canEditClinic): ?>
 <section class="card" id="addServiceForm">
     <h3 id="serviceFormTitle">Add a clinic service</h3>
     <form method="post" class="form-grid">
@@ -189,7 +208,7 @@ function editService(serviceId) {
     document.getElementById('duration').value = service.duration;
     document.getElementById('amount').value = service.amount ?? '';
     document.getElementById('serviceFormTitle').textContent = 'Edit clinic service';
-    document.getElementById('addServiceForm').scrollIntoView({behavior: 'smooth'});
+    document.getElementById('addServiceForm').scrollIntoView({behavior:'smooth'});
 }
 function clearServiceForm() {
     document.getElementById('service_id').value = '0';
@@ -200,4 +219,11 @@ function clearServiceForm() {
     document.getElementById('serviceFormTitle').textContent = 'Add a clinic service';
 }
 </script>
-<?php clinicPortalEnd(); ?>
+<?php endif; ?>
+<?php
+if ($context['staff_role'] === 'clinic_admin') {
+    clinicAdminEnd();
+} else {
+    clinicPortalEnd();
+}
+?>

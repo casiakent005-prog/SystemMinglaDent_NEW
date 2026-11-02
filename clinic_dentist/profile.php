@@ -29,15 +29,7 @@ $formatValue = static function ($value) {
         : 'Not provided';
 };
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'schedule', 'label' => 'My Schedule', 'href' => 'schedule.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'records', 'label' => 'Dental Records', 'href' => 'records.php', 'icon' => 'fa-notes-medical'],
-    ['key' => 'treatments', 'label' => 'Treatment plans', 'href' => 'treatments.php', 'icon' => 'fa-tooth'],
-];
-
-clinicPortalStart($context, 'My Profile', 'profile', $navigation);
+clinicPortalStart($context, 'My Profile', 'profile', clinicDentistNavigation());
 ?>
 <section class="card">
     <div class="profile-header">

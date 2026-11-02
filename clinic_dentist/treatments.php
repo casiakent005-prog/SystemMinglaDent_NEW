@@ -67,16 +67,7 @@ $stmt = $pdo->prepare("SELECT t.*, p.name AS patient_name FROM dental_treatments
 $stmt->execute([$context['clinic_id'], $context['user_id']]);
 $treatments = $stmt->fetchAll();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'schedule', 'label' => 'My Schedule', 'href' => 'schedule.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'records', 'label' => 'Dental Records', 'href' => 'records.php', 'icon' => 'fa-notes-medical'],
-    ['key' => 'treatments', 'label' => 'Treatment plans', 'href' => 'treatments.php', 'icon' => 'fa-tooth'],
-    ['key' => 'profile', 'label' => 'Profile', 'href' => 'profile.php', 'icon' => 'fa-id-card'],
-];
-
-clinicPortalStart($context, 'Treatment plans', 'treatments', $navigation);
+clinicPortalStart($context, 'Treatment Plans', 'treatments', clinicDentistNavigation());
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 <section class="card">

@@ -9,6 +9,33 @@ $message = '';
 $messageType = 'success';
 $validStatuses = ['pending', 'approved', 'rejected', 'suspended'];
 
+// Search and filter parameters
+$search = trim($_GET['search'] ?? '');
+$statusFilter = $_GET['status'] ?? '';
+$listingFilter = $_GET['listing'] ?? '';
+
+// Build query with filters
+$where = ['1=1'];
+$params = [];
+
+if ($search !== '') {
+    $where[] = "(clinic_name LIKE ? OR address LIKE ? OR email LIKE ? OR contact_number LIKE ?)";
+    $searchParam = "%$search%";
+    $params = array_merge($params, [$searchParam, $searchParam, $searchParam, $searchParam]);
+}
+
+if ($statusFilter !== '' && in_array($statusFilter, $validStatuses, true)) {
+    $where[] = "status = ?";
+    $params[] = $statusFilter;
+}
+
+if ($listingFilter !== '' && in_array($listingFilter, ['published', 'unpublished'], true)) {
+    $where[] = "listing_status = ?";
+    $params[] = $listingFilter;
+}
+
+$whereClause = implode(' AND ', $where);
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     systemAdminRequireCsrf();
     $action = $_POST['action'] ?? '';
@@ -31,16 +58,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $message = 'Map location must be an HTTPS URL.';
             $messageType = 'error';
         } elseif ($action === 'create_clinic') {
-            $stmt = $pdo->prepare("INSERT INTO clinics (clinic_name, address, contact_number, email, operating_hours, map_location, status) VALUES (?, ?, ?, ?, ?, ?, 'pending')");
+            $stmt = $pdo->prepare("INSERT INTO clinics (clinic_name, address, contact_number, email, operating_hours, map_location, status, listing_status) VALUES (?, ?, ?, ?, ?, ?, 'pending', 'unpublished')");
             $stmt->execute([$clinicName, $address, $phone, $email, $hours ?: null, $mapLocation ?: null]);
             $clinicId = (int) $pdo->lastInsertId();
             clinicPortalAudit($pdo, (int) $admin['user_id'], null, 'system_admin.clinic_created', 'clinic', $clinicId);
-            $message = 'Clinic profile created as pending. Assign its staff from Users & staff.';
+            $message = 'Clinic profile created as pending. Assign its staff from Users page.';
         } else {
-            $stmt = $pdo->prepare("UPDATE clinics SET clinic_name = ?, address = ?, contact_number = ?, email = ?, operating_hours = ?, map_location = ? WHERE clinic_id = ?");
-            $stmt->execute([$clinicName, $address, $phone, $email, $hours ?: null, $mapLocation ?: null, $clinicId]);
+            $listingStatus = $_POST['listing_status'] ?? 'unpublished';
+            if (!in_array($listingStatus, ['published', 'unpublished'], true)) {
+                $listingStatus = 'unpublished';
+            }
+            $stmt = $pdo->prepare("UPDATE clinics SET clinic_name = ?, address = ?, contact_number = ?, email = ?, operating_hours = ?, map_location = ?, status = ?, listing_status = ? WHERE clinic_id = ?");
+            $stmt->execute([$clinicName, $address, $phone, $email, $hours ?: null, $mapLocation ?: null, $status, $listingStatus, $clinicId]);
             clinicPortalAudit($pdo, (int) $admin['user_id'], $clinicId, 'system_admin.clinic_profile_updated', 'clinic', $clinicId);
-            $message = 'Clinic profile updated. Use the review controls to change approval status.';
+            $message = 'Clinic profile updated.';
         }
     } elseif (in_array($action, ['approve_clinic', 'suspend_clinic', 'reject_clinic', 'restore_clinic'], true)) {
         $statusByAction = [
@@ -53,6 +84,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
         clinicReviewDecision($pdo, (int) $admin['user_id'], $clinicId, $status, $reason);
         $message = 'Clinic status changed to ' . $status . '.';
+    } elseif ($action === 'publish_listing') {
+        $stmt = $pdo->prepare("SELECT status FROM clinics WHERE clinic_id = ?");
+        $stmt->execute([$clinicId]);
+        $clinic = $stmt->fetch();
+
+        if (!$clinic) {
+            $message = 'Clinic not found.';
+            $messageType = 'error';
+        } elseif ($clinic['status'] !== 'approved') {
+            $message = 'Only approved clinics can be published to the marketplace.';
+            $messageType = 'error';
+        } else {
+            $stmt = $pdo->prepare("UPDATE clinics SET listing_status = 'published' WHERE clinic_id = ?");
+            $stmt->execute([$clinicId]);
+            clinicPortalAudit($pdo, (int) $admin['user_id'], $clinicId, 'system_admin.marketplace_published', 'clinic', $clinicId);
+            $message = 'Clinic listing published to marketplace.';
+        }
+    } elseif ($action === 'unpublish_listing') {
+        $stmt = $pdo->prepare("UPDATE clinics SET listing_status = 'unpublished' WHERE clinic_id = ?");
+        $stmt->execute([$clinicId]);
+        clinicPortalAudit($pdo, (int) $admin['user_id'], $clinicId, 'system_admin.marketplace_unpublished', 'clinic', $clinicId);
+        $message = 'Clinic listing unpublished from marketplace.';
     }
     } catch (Throwable $e) {
         $message = $e instanceof PDOException ? 'The clinic could not be saved. Please try again.' : $e->getMessage();
@@ -60,7 +113,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$clinics = $pdo->query("SELECT c.*, owner.name AS owner_name, owner.email AS owner_email, owner.contact_number AS owner_phone, cs.is_dentist, (SELECT COUNT(*) FROM clinic_staff cs WHERE cs.clinic_id = c.clinic_id) AS staff_count, (SELECT COUNT(*) FROM service_fees sf JOIN services s ON s.service_id = sf.service_id AND s.clinic_id = c.clinic_id AND s.status = 'active' WHERE sf.clinic_id = c.clinic_id) AS active_fee_count FROM clinics c LEFT JOIN auth_users owner ON owner.id = c.owner_user_id LEFT JOIN clinic_staff cs ON cs.user_id = c.owner_user_id AND cs.clinic_id = c.clinic_id ORDER BY FIELD(c.status, 'pending', 'approved', 'suspended', 'rejected'), c.clinic_name")->fetchAll();
+$clinicsQuery = "SELECT c.*, owner.name AS owner_name, owner.email AS owner_email, owner.contact_number AS owner_phone, cs.is_dentist, (SELECT COUNT(*) FROM clinic_staff cs2 WHERE cs2.clinic_id = c.clinic_id) AS staff_count, (SELECT COUNT(*) FROM service_fees sf JOIN services s ON s.service_id = sf.service_id AND s.clinic_id = c.clinic_id AND s.status = 'active' WHERE sf.clinic_id = c.clinic_id) AS active_fee_count FROM clinics c LEFT JOIN auth_users owner ON owner.id = c.owner_user_id LEFT JOIN clinic_staff cs ON cs.user_id = c.owner_user_id AND cs.clinic_id = c.clinic_id WHERE $whereClause ORDER BY FIELD(c.status, 'pending', 'approved', 'suspended', 'rejected'), c.clinic_name";
+
+if (!empty($params)) {
+    $stmt = $pdo->prepare($clinicsQuery);
+    $stmt->execute($params);
+    $clinics = $stmt->fetchAll();
+} else {
+    $clinics = $pdo->query($clinicsQuery)->fetchAll();
+}
 
 $applicationDocuments = [];
 foreach ($pdo->query('SELECT document_id, clinic_id, document_label, original_name FROM clinic_application_documents ORDER BY document_id')->fetchAll() as $document) {
@@ -91,9 +152,16 @@ systemAdminStart($admin, 'Clinic directory', 'clinics');
 </section>
 
 <section class="card">
-    <h3>Clinic accounts and marketplace listings</h3>
-    <?php if (!$clinics): ?><p class="empty-state">No clinic profiles have been submitted.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Clinic</th><th>Status</th><th>Staff</th><th>Priced services</th><th>Contact</th><th>Actions</th></tr></thead><tbody>
+    <div class="week-nav"><h3>Clinic accounts and marketplace listings</h3></div>
+    <form method="get" class="actions">
+        <div class="form-field"><label for="search">Search</label><input id="search" name="search" placeholder="Clinic name, address, email..." value="<?php echo clinicPortalEscape($search); ?>"></div>
+        <div class="form-field"><label for="status">Approval Status</label><select id="status" name="status"><option value="">All</option><?php foreach ($validStatuses as $status): ?><option value="<?php echo $status; ?>" <?php echo $statusFilter === $status ? 'selected' : ''; ?>><?php echo ucfirst($status); ?></option><?php endforeach; ?></select></div>
+        <div class="form-field"><label for="listing">Listing Status</label><select id="listing" name="listing"><option value="">All</option><option value="published" <?php echo $listingFilter === 'published' ? 'selected' : ''; ?>>Published</option><option value="unpublished" <?php echo $listingFilter === 'unpublished' ? 'selected' : ''; ?>>Unpublished</option></select></div>
+        <button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button>
+        <?php if ($search !== '' || $statusFilter !== '' || $listingFilter !== ''): ?><a class="button secondary" href="clinics.php">Clear</a><?php endif; ?>
+    </form>
+    <?php if (!$clinics): ?><p class="empty-state">No clinic profiles found matching your criteria.</p><?php else: ?>
+    <div class="table-wrap"><table><thead><tr><th>Clinic</th><th>Approval Status</th><th>Listing Status</th><th>Staff</th><th>Priced services</th><th>Contact</th><th>Actions</th></tr></thead><tbody>
     <?php foreach ($clinics as $clinic): ?>
         <tr>
             <td><strong><?php echo clinicPortalEscape($clinic['clinic_name']); ?></strong><br><small><?php echo clinicPortalEscape($clinic['address']); ?></small>
@@ -111,6 +179,7 @@ systemAdminStart($admin, 'Clinic directory', 'clinics');
                 <?php foreach ($applicationDecisions[$clinic['clinic_id']] ?? [] as $decision): ?><p><?php echo clinicPortalEscape($decision['decided_at'] . ' — ' . $decision['reviewer_name'] . ': ' . $decision['previous_status'] . ' → ' . $decision['decision']); ?><br><?php echo nl2br(clinicPortalEscape($decision['reason'])); ?></p><?php endforeach; ?>
             </details></td>
             <td><span class="badge <?php echo clinicPortalEscape($clinic['status']); ?>"><?php echo clinicPortalEscape($clinic['status']); ?></span></td>
+            <td><span class="badge <?php echo clinicPortalEscape($clinic['listing_status']); ?>"><?php echo clinicPortalEscape($clinic['listing_status']); ?></span></td>
             <td><?php echo (int) $clinic['staff_count']; ?></td>
             <td><?php echo (int) $clinic['active_fee_count']; ?></td>
             <td><?php echo clinicPortalEscape($clinic['contact_number']); ?><br><?php echo clinicPortalEscape($clinic['email']); ?></td>

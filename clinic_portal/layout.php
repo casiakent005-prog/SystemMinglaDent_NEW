@@ -1,41 +1,31 @@
 <?php
 function clinicPortalStart(array $context, string $title, string $activePage, array $navigation): void
 {
-    $navigationByKey = [];
-    foreach ($navigation as $item) {
-        $navigationByKey[$item['key']] = $item;
+    $portalRole = $context['portal_role'] ?? $context['staff_role'] ?? '';
+    $navigationKeys = array_column($navigation, 'key');
+
+    if ($portalRole === 'dentist' && !in_array('clinic', $navigationKeys, true)) {
+        $navigation[] = ['key' => 'clinic', 'label' => 'My clinic & services', 'href' => '../clinic_portal/manage_clinic.php', 'icon' => 'fa-hospital'];
+        $navigationKeys[] = 'clinic';
     }
 
-    $baseOrder = $context['portal_role'] === 'dentist'
-        ? ['dashboard', 'schedule', 'patients', 'records']
-        : ($context['portal_role'] === 'assistant' ? ['dashboard', 'patients', 'appointments', 'payments', 'activity', 'reports'] : ['dashboard', 'patients', 'appointments', 'payments']);
-    $orderedNavigation = [];
-    foreach ($baseOrder as $key) {
-        if (isset($navigationByKey[$key])) {
-            $orderedNavigation[] = $navigationByKey[$key];
-            unset($navigationByKey[$key]);
-        }
+    if (!in_array('profile', $navigationKeys, true)) {
+        $profileHref = $portalRole === 'assistant'
+            ? '../clinic_assistant/profile.php'
+            : ($portalRole === 'dentist' ? '../clinic_dentist/profile.php' : '../clinic_admin/profile.php');
+        $navigation[] = ['key' => 'profile', 'label' => 'Profile', 'href' => $profileHref, 'icon' => 'fa-id-card'];
     }
 
-    if ($context['portal_role'] !== 'assistant') {
-        $orderedNavigation[] = $navigationByKey['clinic'] ?? ['key' => 'clinic', 'label' => 'My clinic & services', 'href' => '../clinic_portal/manage_clinic.php', 'icon' => 'fa-hospital'];
-        unset($navigationByKey['clinic']);
+    $roleLabel = 'Clinic Staff';
+    if ($portalRole === 'dentist') {
+        $roleLabel = 'Dentist';
+    } elseif ($portalRole === 'assistant') {
+        $roleLabel = 'Clinic Assistant';
+    } elseif ($portalRole === 'clinic_admin') {
+        $roleLabel = 'Clinic Admin';
+    } elseif (($context['staff_role'] ?? '') === 'staff') {
+        $roleLabel = 'Dental Assistant / Cashier / Staff';
     }
-
-    $profileHref = $context['portal_role'] === 'assistant'
-        ? '../clinic_assistant/profile.php'
-        : ($context['portal_role'] === 'dentist' ? '../clinic_dentist/profile.php' : '../clinic_admin/profile.php');
-    $orderedNavigation[] = ['key' => 'profile', 'label' => 'Profile', 'href' => $profileHref, 'icon' => 'fa-id-card'];
-    unset($navigationByKey['profile']);
-
-    if (($context['staff_role'] ?? '') === 'clinic_admin') {
-        $orderedNavigation[] = ['key' => 'administration', 'label' => 'Clinic administration', 'href' => '../clinic_admin/dashboard.php', 'icon' => 'fa-hospital'];
-    }
-    $navigation = array_merge($orderedNavigation, array_values($navigationByKey));
-
-    $roleLabel = $context['portal_role'] === 'dentist'
-        ? 'Dentist'
-        : ($context['portal_role'] === 'assistant' ? 'Clinic Assistant' : 'Dental Assistant / Cashier / Staff');
     ?>
 <!DOCTYPE html>
 <html lang="en">

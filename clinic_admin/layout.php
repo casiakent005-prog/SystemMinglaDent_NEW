@@ -4,42 +4,29 @@ require_once __DIR__ . '/../clinic_portal/bootstrap.php';
 function clinicAdminStart(array $context, string $title, string $activePage, array $navigation = null): void
 {
     if ($navigation === null) {
-        $navigation = [
-            ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-            ['key' => 'clinics', 'label' => 'Clinics', 'href' => 'clinics.php', 'icon' => 'fa-hospital'],
-            ['key' => 'staff', 'label' => 'Staff', 'href' => 'clinic_staff.php', 'icon' => 'fa-users'],
-            ['key' => 'services', 'label' => 'Services', 'href' => 'services.php', 'icon' => 'fa-tooth'],
-            ['key' => 'fees', 'label' => 'Fees', 'href' => 'fees.php', 'icon' => 'fa-dollar-sign'],
-            ['key' => 'profile', 'label' => 'Profile', 'href' => 'profile.php', 'icon' => 'fa-id-card'],
-            ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
-            ['key' => 'activity', 'label' => 'Activity log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],
-        ];
+        $navigation = clinicAdminNavigation();
     }
 
-    // Override role label for clinic admin
     $roleLabel = $context['portal_role'] === 'admin'
         ? 'System Admin'
         : 'Clinic Admin';
 
-    $navigationByKey = [];
-    foreach ($navigation as $item) {
-        $navigationByKey[$item['key']] = $item;
-    }
-
-    // Remove clinics from navigation if not admin
-    if ($context['portal_role'] !== 'admin' && isset($navigationByKey['clinics'])) {
-        unset($navigationByKey['clinics']);
-    }
-
-    if ($context['portal_role'] === 'clinic_admin') {
-        $navigationByKey['clinic'] = ['key' => 'clinic', 'label' => 'My clinic & services', 'href' => '../clinic_portal/manage_clinic.php', 'icon' => 'fa-hospital'];
-        if (!empty($context['is_dentist'])) {
-            $navigationByKey['dentist'] = ['key' => 'dentist', 'label' => 'Dentist dashboard', 'href' => '../clinic_dentist/dashboard.php', 'icon' => 'fa-user-md'];
+    if (($context['portal_role'] ?? '') === 'admin') {
+        $hasClinics = false;
+        foreach ($navigation as $item) {
+            if (($item['key'] ?? '') === 'clinics') {
+                $hasClinics = true;
+                break;
+            }
+        }
+        if (!$hasClinics) {
+            $navigation = array_merge(
+                array_slice($navigation, 0, 1),
+                [['key' => 'clinics', 'label' => 'Clinics', 'href' => 'clinics.php', 'icon' => 'fa-hospital']],
+                array_slice($navigation, 1)
+            );
         }
     }
-    $navigation = array_values($navigationByKey);
-
-    // Manually build the layout since clinicPortalStart has different role handling
     ?>
 <!DOCTYPE html>
 <html lang="en">

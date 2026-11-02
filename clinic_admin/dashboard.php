@@ -3,328 +3,338 @@ require_once 'bootstrap.php';
 require_once 'layout.php';
 
 $context = clinicAdminContext();
+$clinicId = (int) $context['clinic_id'];
 
-// Get clinic info if user is clinic staff
-$clinic = null;
-if ($context['portal_role'] === 'clinic_admin' && $context['clinic_id']) {
-    $stmt = $pdo->prepare("SELECT * FROM clinics WHERE clinic_id = ?");
-    $stmt->execute([$context['clinic_id']]);
-    $clinic = $stmt->fetch();
-}
+// Get clinic info
+$stmt = $pdo->prepare("SELECT * FROM clinics WHERE clinic_id = ?");
+$stmt->execute([$clinicId]);
+$clinic = $stmt->fetch();
 
-// Get statistics based on role
-if ($context['portal_role'] === 'admin') {
-    $totalClinics = $pdo->query("SELECT COUNT(*) FROM clinics")->fetchColumn();
-    $totalStaff = $pdo->query("SELECT COUNT(*) FROM clinic_staff")->fetchColumn();
-    $totalPatients = $pdo->query("SELECT COUNT(*) FROM patients")->fetchColumn();
-    $totalAppointments = $pdo->query("SELECT COUNT(*) FROM appointments")->fetchColumn();
-    $totalServices = $pdo->query("SELECT COUNT(*) FROM services")->fetchColumn();
-    $pendingClinics = $pdo->query("SELECT COUNT(*) FROM clinics WHERE status = 'pending'")->fetchColumn();
-} else {
-    // Clinic-specific stats
-    $totalStaff = $pdo->prepare("SELECT COUNT(*) FROM clinic_staff WHERE clinic_id = ?");
-    $totalStaff->execute([$context['clinic_id']]);
-    $totalStaff = $totalStaff->fetchColumn();
+// Today's date and month
+$today = date('Y-m-d');
+$monthStart = date('Y-m-01');
+$monthEnd = date('Y-m-t');
 
-    $totalPatients = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE clinic_id = ?");
-    $totalPatients->execute([$context['clinic_id']]);
-    $totalPatients = $totalPatients->fetchColumn();
+// Summary Cards Statistics
+$totalAppointments = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE clinic_id = ?");
+$totalAppointments->execute([$clinicId]);
+$totalAppointments = (int) $totalAppointments->fetchColumn();
 
-    $totalAppointments = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE clinic_id = ?");
-    $totalAppointments->execute([$context['clinic_id']]);
-    $totalAppointments = $totalAppointments->fetchColumn();
+$totalPatients = $pdo->prepare("SELECT COUNT(DISTINCT patient_id) FROM appointments WHERE clinic_id = ?");
+$totalPatients->execute([$clinicId]);
+$totalPatients = $totalPatients->fetchColumn();
 
-    $totalServices = $pdo->query("SELECT COUNT(*) FROM services")->fetchColumn();
+$todayAppointments = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE clinic_id = ? AND DATE(appointment_date) = ?");
+$todayAppointments->execute([$clinicId, $today]);
+$todayAppointments = $todayAppointments->fetchColumn();
 
-    // Today's appointments
-    $todayAppointments = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE clinic_id = ? AND DATE(appointment_date) = CURDATE()");
-    $todayAppointments->execute([$context['clinic_id']]);
-    $todayAppointments = $todayAppointments->fetchColumn();
-}
+$pendingAppointments = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE clinic_id = ? AND status = 'scheduled'");
+$pendingAppointments->execute([$clinicId]);
+$pendingAppointments = $pendingAppointments->fetchColumn();
 
-// Get recent activities
-$recentActivities = [];
-if ($context['portal_role'] === 'admin') {
-    $recentActivities = $pdo->query("
-        SELECT 'clinic' as type, clinic_name as title, 'New clinic registered' as action, created_at
-        FROM clinics
-        ORDER BY created_at DESC
-        LIMIT 5
-    ")->fetchAll();
-} else {
-    $recentActivities = $pdo->prepare("
-        SELECT 'appointment' as type, appointment_date as title, 'New appointment scheduled' as action, created_at
-        FROM appointments
-        WHERE clinic_id = ?
-        ORDER BY created_at DESC
-        LIMIT 5
-    ");
-    $recentActivities->execute([$context['clinic_id']]);
-    $recentActivities = $recentActivities->fetchAll();
-}
+$totalDentists = $pdo->prepare("SELECT COUNT(*) FROM clinic_staff WHERE clinic_id = ? AND (role = 'dentist' OR (role = 'clinic_admin' AND is_dentist = 1)) AND user_id IN (SELECT id FROM auth_users WHERE status = 'active')");
+$totalDentists->execute([$clinicId]);
+$totalDentists = $totalDentists->fetchColumn();
 
-// Get chart data
-if ($context['portal_role'] === 'admin') {
-    // Appointments over last 7 days
-    $appointmentTrend = $pdo->query("
-        SELECT DATE(appointment_date) as date, COUNT(*) as count
-        FROM appointments
-        WHERE appointment_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
-        GROUP BY DATE(appointment_date)
-        ORDER BY date ASC
-    ")->fetchAll();
+// Today's Collections (verified paid payments)
+$todayCollections = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM clinic_payments WHERE clinic_id = ? AND payment_status = 'paid' AND DATE(paid_at) = ?");
+$todayCollections->execute([$clinicId, $today]);
+$todayCollections = $todayCollections->fetchColumn();
 
-    // Clinic status distribution
-    $clinicStatus = $pdo->query("
-        SELECT status, COUNT(*) as count
-        FROM clinics
-        GROUP BY status
-    ")->fetchAll();
-} else {
-    // Appointments over last 7 days for this clinic
-    $appointmentTrend = $pdo->prepare("
-        SELECT DATE(appointment_date) as date, COUNT(*) as count
-        FROM appointments
-        WHERE clinic_id = ? AND appointment_date >= DATE_SUB(CURDATE(), INTERVAL 7 DAY)
-        GROUP BY DATE(appointment_date)
-        ORDER BY date ASC
-    ");
-    $appointmentTrend->execute([$context['clinic_id']]);
-    $appointmentTrend = $appointmentTrend->fetchAll();
+// Revenue This Month (verified paid payments)
+$monthRevenue = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM clinic_payments WHERE clinic_id = ? AND payment_status = 'paid' AND paid_at >= ? AND paid_at <= ?");
+$monthRevenue->execute([$clinicId, $monthStart . ' 00:00:00', $monthEnd . ' 23:59:59']);
+$monthRevenue = $monthRevenue->fetchColumn();
 
-    // Appointment status distribution
-    $appointmentStatus = $pdo->prepare("
-        SELECT status, COUNT(*) as count
-        FROM appointments
-        WHERE clinic_id = ?
-        GROUP BY status
-    ");
-    $appointmentStatus->execute([$context['clinic_id']]);
-    $appointmentStatus = $appointmentStatus->fetchAll();
-}
+// Unpaid Balances (unpaid + partial invoices)
+$unpaidBalances = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM clinic_invoices WHERE clinic_id = ? AND status IN ('unpaid', 'partial')");
+$unpaidBalances->execute([$clinicId]);
+$unpaidBalances = $unpaidBalances->fetchColumn();
 
-clinicAdminStart($context, 'Admin Dashboard', 'dashboard');
+// Upcoming Appointments (next 5)
+$upcomingAppointments = $pdo->prepare("
+    SELECT a.appointment_id, a.appointment_date, a.status,
+           p.name as patient_name,
+           cs.user_id as dentist_id,
+           au.name as dentist_name,
+           s.service_name
+    FROM appointments a
+    LEFT JOIN patients p ON p.patient_id = a.patient_id
+    LEFT JOIN clinic_staff cs ON cs.staff_id = a.staff_id
+    LEFT JOIN auth_users au ON au.id = cs.user_id
+    LEFT JOIN services s ON s.service_id = a.service_id
+    WHERE a.clinic_id = ? AND a.appointment_date >= NOW()
+    ORDER BY a.appointment_date ASC
+    LIMIT 5
+");
+$upcomingAppointments->execute([$clinicId]);
+$upcomingAppointments = $upcomingAppointments->fetchAll();
+
+// Recent Patient Registrations (last 5)
+$recentPatients = $pdo->prepare("
+    SELECT patient_id, name, email, phone, created_at
+    FROM patients
+    WHERE clinic_id = ?
+    ORDER BY created_at DESC
+    LIMIT 5
+");
+$recentPatients->execute([$clinicId]);
+$recentPatients = $recentPatients->fetchAll();
+
+// Dentist Availability (check schedules)
+$allDentists = $pdo->prepare("
+    SELECT cs.user_id, au.name, cs.role
+    FROM clinic_staff cs
+    INNER JOIN auth_users au ON au.id = cs.user_id
+    WHERE cs.clinic_id = ? AND (cs.role = 'dentist' OR (cs.role = 'clinic_admin' AND cs.is_dentist = 1)) AND au.status = 'active'
+");
+$allDentists->execute([$clinicId]);
+$allDentists = $allDentists->fetchAll();
+
+// Recent Clinic Activities (last 5)
+$recentActivities = $pdo->prepare("
+    SELECT l.activity_id, l.action, l.entity_type, l.entity_id, l.created_at,
+           u.name as actor_name
+    FROM activity_logs l
+    LEFT JOIN auth_users u ON u.id = l.actor_user_id
+    WHERE l.clinic_id = ?
+    ORDER BY l.created_at DESC
+    LIMIT 5
+");
+$recentActivities->execute([$clinicId]);
+$recentActivities = $recentActivities->fetchAll();
+
+// Recent Payments (last 5)
+$recentPayments = $pdo->prepare("
+    SELECT cp.payment_id, cp.amount, cp.payment_method, cp.payment_status, cp.paid_at,
+           p.name as patient_name,
+           cp.receipt_number
+    FROM clinic_payments cp
+    LEFT JOIN patients p ON p.patient_id = cp.patient_id
+    WHERE cp.clinic_id = ? AND cp.payment_status = 'paid'
+    ORDER BY cp.paid_at DESC
+    LIMIT 5
+");
+$recentPayments->execute([$clinicId]);
+$recentPayments = $recentPayments->fetchAll();
+
+clinicAdminStart($context, 'Dashboard', 'dashboard');
 ?>
 
 <?php if ($clinic): ?>
-<section class="card" style="background: linear-gradient(135deg, #6784c8, #5a6fa8); color: white;">
-    <h2 style="margin-bottom: 15px;"><i class="fas fa-hospital"></i> <?php echo clinicPortalEscape($clinic['clinic_name']); ?></h2>
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px;">
+<section class="card" style="background: linear-gradient(135deg, #6784c8, #5a6fa8); color: white; padding: 25px; margin-bottom: 20px;">
+    <h2 style="margin: 0 0 10px;"><i class="fas fa-hospital"></i> <?php echo clinicPortalEscape($clinic['clinic_name']); ?></h2>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
         <div>
             <label style="display: block; font-size: 12px; opacity: 0.9; margin-bottom: 5px;">Status</label>
-            <p style="margin: 0; font-size: 16px; font-weight: 600;"><span class="badge <?php echo clinicPortalEscape($clinic['status']); ?>"><?php echo ucfirst(clinicPortalEscape($clinic['status'])); ?></span></p>
+            <p style="margin: 0; font-size: 15px; font-weight: 600;"><span class="badge <?php echo clinicPortalEscape($clinic['status']); ?>"><?php echo ucfirst(clinicPortalEscape($clinic['status'])); ?></span></p>
         </div>
         <div>
             <label style="display: block; font-size: 12px; opacity: 0.9; margin-bottom: 5px;">Contact</label>
-            <p style="margin: 0; font-size: 16px; font-weight: 600;"><?php echo clinicPortalEscape($clinic['contact_number']); ?></p>
+            <p style="margin: 0; font-size: 15px; font-weight: 600;"><?php echo clinicPortalEscape($clinic['contact_number']); ?></p>
         </div>
         <div>
             <label style="display: block; font-size: 12px; opacity: 0.9; margin-bottom: 5px;">Email</label>
-            <p style="margin: 0; font-size: 16px; font-weight: 600;"><?php echo clinicPortalEscape($clinic['email']); ?></p>
-        </div>
-        <div>
-            <label style="display: block; font-size: 12px; opacity: 0.9; margin-bottom: 5px;">Address</label>
-            <p style="margin: 0; font-size: 16px; font-weight: 600;"><?php echo clinicPortalEscape($clinic['address']); ?></p>
+            <p style="margin: 0; font-size: 15px; font-weight: 600;"><?php echo clinicPortalEscape($clinic['email']); ?></p>
         </div>
     </div>
 </section>
 <?php endif; ?>
 
+<!-- Summary Cards -->
 <section class="content-grid">
-    <?php if ($context['portal_role'] === 'admin'): ?>
-    <div class="stat-card"><div><strong><?php echo $totalClinics; ?></strong><span>Total Clinics</span></div><i class="fas fa-hospital"></i></div>
-    <?php endif; ?>
-    <div class="stat-card"><div><strong><?php echo $totalStaff; ?></strong><span>Staff Members</span></div><i class="fas fa-users"></i></div>
-    <div class="stat-card"><div><strong><?php echo $totalPatients; ?></strong><span>Patients</span></div><i class="fas fa-user"></i></div>
-    <div class="stat-card"><div><strong><?php echo $totalAppointments; ?></strong><span>Appointments</span></div><i class="fas fa-calendar"></i></div>
-    <div class="stat-card"><div><strong><?php echo $totalServices; ?></strong><span>Services</span></div><i class="fas fa-tooth"></i></div>
-    <?php if ($context['portal_role'] === 'admin'): ?>
-    <div class="stat-card"><div><strong><?php echo $pendingClinics; ?></strong><span>Pending Approvals</span></div><i class="fas fa-clock"></i></div>
-    <?php else: ?>
+    <div class="stat-card"><div><strong><?php echo $totalAppointments; ?></strong><span>Total Appointments</span></div><i class="fas fa-calendar-check"></i></div>
     <div class="stat-card"><div><strong><?php echo $todayAppointments; ?></strong><span>Today's Appointments</span></div><i class="fas fa-calendar-day"></i></div>
+    <div class="stat-card"><div><strong><?php echo $totalPatients; ?></strong><span>Total Patients</span></div><i class="fas fa-user"></i></div>
+    <div class="stat-card"><div><strong><?php echo $pendingAppointments; ?></strong><span>Pending Appointments</span></div><i class="fas fa-clock"></i></div>
+    <div class="stat-card"><div><strong><?php echo $totalDentists; ?></strong><span>Total Active Dentists</span></div><i class="fas fa-user-md"></i></div>
+    <div class="stat-card"><div><strong>₱<?php echo number_format($todayCollections, 2); ?></strong><span>Today's Collections</span></div><i class="fas fa-money-bill-wave"></i></div>
+    <div class="stat-card"><div><strong>₱<?php echo number_format($monthRevenue, 2); ?></strong><span>Revenue This Month</span></div><i class="fas fa-chart-line"></i></div>
+    <div class="stat-card"><div><strong>₱<?php echo number_format($unpaidBalances, 2); ?></strong><span>Unpaid Balances</span></div><i class="fas fa-file-invoice-dollar"></i></div>
+</section>
+
+<!-- Upcoming Appointments -->
+<section class="card">
+    <div class="week-nav"><h3>Upcoming Appointments</h3><a class="button-link secondary" href="appointments.php">View All</a></div>
+    <?php if (!$upcomingAppointments): ?><p class="empty-state">No upcoming appointments.</p><?php else: ?>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Patient</th>
+                    <th>Dentist</th>
+                    <th>Service</th>
+                    <th>Date & Time</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($upcomingAppointments as $apt): ?>
+                <tr>
+                    <td><?php echo clinicPortalEscape($apt['patient_name']); ?></td>
+                    <td><?php echo clinicPortalEscape($apt['dentist_name'] ?: 'Unassigned'); ?></td>
+                    <td><?php echo clinicPortalEscape($apt['service_name'] ?: 'N/A'); ?></td>
+                    <td><?php echo clinicPortalEscape(date('M j, Y g:i A', strtotime($apt['appointment_date']))); ?></td>
+                    <td><span class="badge <?php echo clinicPortalEscape($apt['status']); ?>"><?php echo ucfirst(clinicPortalEscape($apt['status'])); ?></span></td>
+                    <td><a class="button secondary" href="appointments.php?id=<?php echo (int) $apt['appointment_id']; ?>">View Details</a></td>
+                </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
     <?php endif; ?>
 </section>
 
-<div class="chart-grid">
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px; margin-bottom: 20px;">
+    <!-- Recent Patient Registrations -->
     <section class="card">
-        <div class="week-nav"><h3>Appointments (Last 7 Days)</h3></div>
-        <div class="chart-container">
-            <canvas id="appointmentTrendChart"></canvas>
+        <div class="week-nav"><h3>Recent Patient Registrations</h3><a class="button-link secondary" href="patients.php">View All</a></div>
+        <?php if (!$recentPatients): ?><p class="empty-state">No recent patient registrations.</p><?php else: ?>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Patient</th>
+                        <th>Contact</th>
+                        <th>Registered</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($recentPatients as $patient): ?>
+                    <tr>
+                        <td><?php echo clinicPortalEscape($patient['name']); ?></td>
+                        <td><?php echo clinicPortalEscape($patient['phone']); ?><br><small><?php echo clinicPortalEscape($patient['email']); ?></small></td>
+                        <td><?php echo clinicPortalEscape(date('M j, Y', strtotime($patient['created_at']))); ?></td>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
-    </section>
-    <?php if ($context['portal_role'] === 'admin'): ?>
-    <section class="card">
-        <div class="week-nav"><h3>Clinic Status Distribution</h3></div>
-        <div class="chart-container">
-            <canvas id="clinicStatusChart"></canvas>
-        </div>
-    </section>
-    <?php else: ?>
-    <section class="card">
-        <div class="week-nav"><h3>Appointment Status</h3></div>
-        <div class="chart-container">
-            <canvas id="appointmentStatusChart"></canvas>
-        </div>
-    </section>
-    <?php endif; ?>
-</div>
-
-<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 20px;">
-    <section class="card">
-        <div class="week-nav"><h3>Recent Activity</h3></div>
-        <?php if (empty($recentActivities)): ?>
-            <p class="empty-state">No recent activity</p>
-        <?php else: ?>
-            <?php foreach ($recentActivities as $activity): ?>
-            <div style="display: flex; align-items: center; gap: 15px; padding: 15px 0; border-bottom: 1px solid #ecf0f1;">
-                <div style="width: 40px; height: 40px; border-radius: 10px; background: #e9effb; display: flex; align-items: center; justify-content: center; color: #5879b8; font-size: 18px;">
-                    <i class="fas fa-bell"></i>
-                </div>
-                <div style="flex: 1;">
-                    <h4 style="margin: 0 0 3px; color: #2c3e50; font-size: 14px; font-weight: 600;"><?php echo clinicPortalEscape($activity['action']); ?></h4>
-                    <p style="margin: 0; color: #7f8c8d; font-size: 12px;"><?php echo clinicPortalEscape($activity['title']); ?></p>
-                </div>
-                <div style="color: #95a5a6; font-size: 12px;">
-                    <?php echo date('M d, H:i', strtotime($activity['created_at'])); ?>
-                </div>
-            </div>
-            <?php endforeach; ?>
         <?php endif; ?>
     </section>
 
+    <!-- Dentist Availability -->
     <section class="card">
-        <div class="week-nav"><h3>Quick Actions</h3></div>
-        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px;">
-            <?php if ($context['portal_role'] === 'admin'): ?>
-            <a href="clinics.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-                <i class="fas fa-hospital" style="font-size: 24px;"></i>
-                <span>Manage Clinics</span>
-            </a>
-            <?php endif; ?>
-            <a href="clinic_staff.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-                <i class="fas fa-users" style="font-size: 24px;"></i>
-                <span>Manage Staff</span>
-            </a>
-            <a href="services.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-                <i class="fas fa-tooth" style="font-size: 24px;"></i>
-                <span>Manage Services</span>
-            </a>
-            <a href="fees.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-                <i class="fas fa-dollar-sign" style="font-size: 24px;"></i>
-                <span>Manage Fees</span>
-            </a>
+        <div class="week-nav"><h3>Dentist Availability</h3><a class="button-link secondary" href="schedules.php">Manage Schedules</a></div>
+        <?php if (!$allDentists): ?><p class="empty-state">No dentists assigned to this clinic.</p><?php else: ?>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Dentist</th>
+                        <th>Status</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <?php foreach ($allDentists as $dentist): ?>
+                    <tr>
+                        <td><?php echo clinicPortalEscape($dentist['name']); ?></td>
+                        <td><span class="badge active">Active</span></td>
+                    </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
         </div>
+        <?php endif; ?>
     </section>
 </div>
 
-<script>
-// Appointment Trend Chart
-const appointmentTrendCtx = document.getElementById('appointmentTrendChart');
-if (appointmentTrendCtx) {
-    const trendData = <?php echo json_encode($appointmentTrend); ?>;
-    const labels = trendData.map(d => d.date);
-    const data = trendData.map(d => d.count);
+<!-- Recent Clinic Activities -->
+<section class="card">
+    <div class="week-nav"><h3>Recent Clinic Activities</h3><a class="button-link secondary" href="activity.php">View Log</a></div>
+    <?php if (!$recentActivities): ?><p class="empty-state">No recent activities recorded.</p><?php else: ?>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Date/Time</th>
+                    <th>User</th>
+                    <th>Action</th>
+                    <th>Record</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($recentActivities as $activity): ?>
+                <tr>
+                    <td><?php echo clinicPortalEscape(date('M j, Y g:i A', strtotime($activity['created_at']))); ?></td>
+                    <td><?php echo clinicPortalEscape($activity['actor_name'] ?: 'System'); ?></td>
+                    <td><?php echo clinicPortalEscape($activity['action']); ?></td>
+                    <td><?php echo clinicPortalEscape($activity['entity_type']); ?> #<?php echo (int) $activity['entity_id']; ?></td>
+                </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php endif; ?>
+</section>
 
-    new Chart(appointmentTrendCtx, {
-        type: 'line',
-        data: {
-            labels: labels,
-            datasets: [{
-                label: 'Appointments',
-                data: data,
-                borderColor: '#6784c8',
-                backgroundColor: 'rgba(103, 132, 200, 0.1)',
-                fill: true,
-                tension: 0.4
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    display: false
-                }
-            },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    ticks: {
-                        stepSize: 1
-                    }
-                }
-            }
-        }
-    });
-}
+<!-- Recent Payments -->
+<section class="card">
+    <div class="week-nav"><h3>Recent Payments</h3><a class="button-link secondary" href="payments.php">View All Payments</a></div>
+    <?php if (!$recentPayments): ?><p class="empty-state">No recent payment transactions.</p><?php else: ?>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Patient</th>
+                    <th>Amount</th>
+                    <th>Method</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th>Receipt</th>
+                </tr>
+            </thead>
+            <tbody>
+                <?php foreach ($recentPayments as $payment): ?>
+                <tr>
+                    <td><?php echo clinicPortalEscape($payment['patient_name']); ?></td>
+                    <td>₱<?php echo number_format($payment['amount'], 2); ?></td>
+                    <td><?php echo ucfirst(clinicPortalEscape($payment['payment_method'])); ?></td>
+                    <td><?php echo clinicPortalEscape(date('M j, Y g:i A', strtotime($payment['paid_at']))); ?></td>
+                    <td><span class="badge <?php echo clinicPortalEscape($payment['payment_status']); ?>"><?php echo ucfirst(clinicPortalEscape($payment['payment_status'])); ?></span></td>
+                    <td><?php echo clinicPortalEscape($payment['receipt_number']); ?></td>
+                </tr>
+                <?php endforeach; ?>
+            </tbody>
+        </table>
+    </div>
+    <?php endif; ?>
+</section>
 
-<?php if ($context['portal_role'] === 'admin'): ?>
-// Clinic Status Chart
-const clinicStatusCtx = document.getElementById('clinicStatusChart');
-if (clinicStatusCtx) {
-    const statusData = <?php echo json_encode($clinicStatus); ?>;
-    const labels = statusData.map(d => d.status);
-    const data = statusData.map(d => d.count);
+<!-- Quick Actions -->
+<section class="card">
+    <h3>Quick Actions</h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
+        <a href="../clinic_portal/manage_clinic.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
+            <i class="fas fa-hospital" style="font-size: 24px;"></i>
+            <span>My clinic & services</span>
+        </a>
+        <a href="appointments.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
+            <i class="fas fa-calendar-check" style="font-size: 24px;"></i>
+            <span>View Appointments</span>
+        </a>
+        <a href="clinic_staff.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
+            <i class="fas fa-user-plus" style="font-size: 24px;"></i>
+            <span>Add Staff</span>
+        </a>
+        <a href="services.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
+            <i class="fas fa-tooth" style="font-size: 24px;"></i>
+            <span>Manage Services</span>
+        </a>
+        <a href="schedules.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
+            <i class="fas fa-clock" style="font-size: 24px;"></i>
+            <span>Manage Schedules</span>
+        </a>
+        <a href="reports.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
+            <i class="fas fa-chart-line" style="font-size: 24px;"></i>
+            <span>View Reports</span>
+        </a>
+        <a href="payments.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
+            <i class="fas fa-credit-card" style="font-size: 24px;"></i>
+            <span>View Payments</span>
+        </a>
+    </div>
+</section>
 
-    new Chart(clinicStatusCtx, {
-        type: 'doughnut',
-        data: {
-            labels: labels,
-            datasets: [{
-                data: data,
-                backgroundColor: ['#2ecc71', '#f39c12', '#e74c3c', '#3498db'],
-                borderWidth: 0
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    position: 'bottom'
-                }
-            }
-        }
-    });
-}
-<?php else: ?>
-// Appointment Status Chart
-const appointmentStatusCtx = document.getElementById('appointmentStatusChart');
-if (appointmentStatusCtx) {
-    const statusData = <?php echo json_encode($appointmentStatus); ?>;
-    const labels = statusData.map(d => d.status);
-    const data = statusData.map(d => d.count);
-
-    new Chart(appointmentStatusCtx, {
-        type: 'bar',
-        data: {
-            labels: labels,
-            datasets: [{
-                label: 'Count',
-                data: data,
-                backgroundColor: ['#2ecc71', '#f39c12', '#e74c3c', '#3498db'],
-                borderWidth: 0
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                legend: {
-                    display: false
-                }
-            },
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    ticks: {
-                        stepSize: 1
-                    }
-                }
-            }
-        }
-    });
-}
-<?php endif; ?>
-</script>
 <?php clinicAdminEnd(); ?>

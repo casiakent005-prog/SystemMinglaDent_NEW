@@ -4,11 +4,11 @@ function systemAdminStart(array $admin, string $title, string $activePage): void
     $navigation = [
         ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
         ['key' => 'clinics', 'label' => 'Clinics', 'href' => 'clinics.php', 'icon' => 'fa-hospital'],
-        ['key' => 'users', 'label' => 'Users & staff', 'href' => 'users.php', 'icon' => 'fa-users'],
-        ['key' => 'services', 'label' => 'Services & fees', 'href' => '../clinic_admin/services.php', 'icon' => 'fa-tooth'],
-        ['key' => 'profile', 'label' => 'Profile', 'href' => '../clinic_admin/profile.php', 'icon' => 'fa-id-card'],
-        ['key' => 'reports', 'label' => 'Reports', 'href' => '../clinic_admin/reports.php', 'icon' => 'fa-chart-line'],
-        ['key' => 'activity', 'label' => 'Activity log', 'href' => '../clinic_admin/activity.php', 'icon' => 'fa-clipboard-list'],
+        ['key' => 'marketplace', 'label' => 'Marketplace', 'href' => 'marketplace.php', 'icon' => 'fa-store'],
+        ['key' => 'users', 'label' => 'Users', 'href' => 'users.php', 'icon' => 'fa-users'],
+        ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
+        ['key' => 'activity', 'label' => 'Activity Log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],
+        ['key' => 'profile', 'label' => 'Profile', 'href' => 'profile.php', 'icon' => 'fa-id-card'],
     ];
     ?>
 <!DOCTYPE html>

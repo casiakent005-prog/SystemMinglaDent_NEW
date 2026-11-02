@@ -81,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $userId = (int) $pdo->lastInsertId();
         if ($registrationType === 'patient') {
             $stmt = $pdo->prepare('INSERT INTO patient_profiles (user_id, mobile_number, address, date_of_birth, emergency_contact_name, emergency_contact_phone, privacy_consent_at) VALUES (?, ?, ?, ?, ?, ?, NOW())');
-            $stmt->execute([$userId, $phone, $address, $dateOfBirth, $emergencyName ?: null, $emergencyPhone ?: null]);
+            $stmt->execute([$userId, $phone, $address, $dateOfBirth ?: null, $emergencyName ?: null, $emergencyPhone ?: null]);
         } else {
             $stmt = $pdo->prepare("INSERT INTO clinics (clinic_name, address, contact_number, email, operating_hours, description, services_offered, service_area, owner_user_id, status, submitted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', NOW())");
             $stmt->execute([$clinicName, $clinicAddress, $clinicPhone, $clinicEmail, $hours, $description, $offered ?: null, $area, $userId]);

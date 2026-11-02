@@ -1,21 +1,88 @@
 <?php
 require_once __DIR__ . '/../database/config.php';
 
+function clinicPortalIsDentistCapable(array $context): bool
+{
+    return (($context['staff_role'] ?? '') === 'dentist')
+        || (($context['staff_role'] ?? '') === 'clinic_admin' && !empty($context['is_dentist']));
+}
+
+function clinicPortalCanEditClinic(array $context): bool
+{
+    return ($context['staff_role'] ?? '') === 'clinic_admin';
+}
+
 function clinicPortalRequireRoles(array $allowedRoles): array
 {
     $context = authRequireClinic();
-    $context['portal_role'] = $context['staff_role'] === 'staff' ? 'assistant' : $context['staff_role'];
-    // A clinic admin may also practice dentistry using this same membership/staff ID.
-    if ($context['staff_role'] === 'clinic_admin' && $context['is_dentist']
-        && in_array('dentist', $allowedRoles, true)) {
-        $context['portal_role'] = 'dentist';
+    $staffRole = $context['staff_role'] === 'staff' ? 'assistant' : $context['staff_role'];
+    $context['portal_role'] = $staffRole;
+
+    $allowed = in_array($staffRole, $allowedRoles, true);
+    if (!$allowed && clinicPortalIsDentistCapable($context) && in_array('dentist', $allowedRoles, true)) {
+        $allowed = true;
     }
-    if (!in_array($context['portal_role'], $allowedRoles, true)) {
+
+    if (!$allowed) {
         http_response_code(403);
         exit('You do not have permission to access this page.');
     }
 
+    // Dentist-only pages use the dentist workspace. Shared pages keep the staff role
+    // so a clinic admin is not remapped into the dentist sidebar.
+    $dentistWorkspace = in_array('dentist', $allowedRoles, true)
+        && !in_array('clinic_admin', $allowedRoles, true)
+        && !in_array('assistant', $allowedRoles, true);
+    if ($dentistWorkspace && clinicPortalIsDentistCapable($context)) {
+        $context['portal_role'] = 'dentist';
+    }
+
     return $context;
+}
+
+function clinicAdminNavigation(string $adminBase = '', string $portalBase = '../clinic_portal/'): array
+{
+    return [
+        ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => $adminBase . 'dashboard.php', 'icon' => 'fa-home'],
+        ['key' => 'clinic', 'label' => 'My clinic & services', 'href' => $portalBase . 'manage_clinic.php', 'icon' => 'fa-hospital'],
+        ['key' => 'appointments', 'label' => 'Appointments', 'href' => $adminBase . 'appointments.php', 'icon' => 'fa-calendar-check'],
+        ['key' => 'payments', 'label' => 'Payments', 'href' => $adminBase . 'payments.php', 'icon' => 'fa-credit-card'],
+        ['key' => 'reports', 'label' => 'Reports', 'href' => $adminBase . 'reports.php', 'icon' => 'fa-chart-line'],
+        ['key' => 'staff', 'label' => 'Staff Management', 'href' => $adminBase . 'clinic_staff.php', 'icon' => 'fa-users'],
+        ['key' => 'patients', 'label' => 'Patients', 'href' => $adminBase . 'patients.php', 'icon' => 'fa-user'],
+        ['key' => 'schedules', 'label' => 'Dentist Schedules', 'href' => $adminBase . 'schedules.php', 'icon' => 'fa-clock'],
+        ['key' => 'services', 'label' => 'Services', 'href' => $adminBase . 'services.php', 'icon' => 'fa-tooth'],
+        ['key' => 'fees', 'label' => 'Fees', 'href' => $adminBase . 'fees.php', 'icon' => 'fa-dollar-sign'],
+        ['key' => 'activity', 'label' => 'Activity Log', 'href' => $adminBase . 'activity.php', 'icon' => 'fa-clipboard-list'],
+        ['key' => 'profile', 'label' => 'Profile', 'href' => $adminBase . 'profile.php', 'icon' => 'fa-id-card'],
+    ];
+}
+
+function clinicDentistNavigation(string $dentistBase = '', string $portalBase = '../clinic_portal/'): array
+{
+    return [
+        ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => $dentistBase . 'dashboard.php', 'icon' => 'fa-home'],
+        ['key' => 'schedule', 'label' => 'My Schedule', 'href' => $dentistBase . 'schedule.php', 'icon' => 'fa-calendar-alt'],
+        ['key' => 'patients', 'label' => 'Patients', 'href' => $dentistBase . 'patients.php', 'icon' => 'fa-user-injured'],
+        ['key' => 'records', 'label' => 'Dental Records', 'href' => $dentistBase . 'records.php', 'icon' => 'fa-notes-medical'],
+        ['key' => 'treatments', 'label' => 'Treatment Plans', 'href' => $dentistBase . 'treatments.php', 'icon' => 'fa-tooth'],
+        ['key' => 'clinic', 'label' => 'My clinic & services', 'href' => $portalBase . 'manage_clinic.php', 'icon' => 'fa-hospital'],
+        ['key' => 'profile', 'label' => 'Profile', 'href' => $dentistBase . 'profile.php', 'icon' => 'fa-id-card'],
+    ];
+}
+
+function clinicAssistantNavigation(string $assistantBase = ''): array
+{
+    return [
+        ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => $assistantBase . 'dashboard.php', 'icon' => 'fa-home'],
+        ['key' => 'patients', 'label' => 'Patients', 'href' => $assistantBase . 'patients.php', 'icon' => 'fa-user-injured'],
+        ['key' => 'appointments', 'label' => 'Appointments', 'href' => $assistantBase . 'appointments.php', 'icon' => 'fa-calendar-alt'],
+        ['key' => 'payments', 'label' => 'Payments', 'href' => $assistantBase . 'payments.php', 'icon' => 'fa-cash-register'],
+        ['key' => 'messages', 'label' => 'Messages', 'href' => $assistantBase . 'messages.php', 'icon' => 'fa-envelope'],
+        ['key' => 'activity', 'label' => 'Activity log', 'href' => $assistantBase . 'activity.php', 'icon' => 'fa-clipboard-list'],
+        ['key' => 'reports', 'label' => 'Reports', 'href' => $assistantBase . 'reports.php', 'icon' => 'fa-chart-line'],
+        ['key' => 'profile', 'label' => 'Profile', 'href' => $assistantBase . 'profile.php', 'icon' => 'fa-id-card'],
+    ];
 }
 
 function clinicPortalEscape($value): string

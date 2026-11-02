@@ -39,7 +39,7 @@ function authClinicAssignment(int $userId): ?array {
     return $stmt->fetch() ?: null;
 }
 function authDestination(array $user): string {
-    if ($user['role'] === 'patient') return '../patients/dashboard.php';
+    if ($user['role'] === 'patient') return '../index.php';
     if ($user['role'] === 'admin' && $user['status'] === 'active') return '../system_admin/dashboard.php';
     if ($user['role'] === 'clinic') {
         $assignment = authClinicAssignment((int) $user['id']);

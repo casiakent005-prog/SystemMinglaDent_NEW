@@ -147,16 +147,7 @@ if ($selectedPatientId > 0) {
     $toothConditions = $records ? (json_decode($records[0]['tooth_chart'] ?? '', true) ?: []) : [];
     $validTeeth = array_merge(range(18, 11), range(21, 28), range(38, 31), range(41, 48));
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'schedule', 'label' => 'My Schedule', 'href' => 'schedule.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'records', 'label' => 'Dental Records', 'href' => 'records.php', 'icon' => 'fa-notes-medical'],
-    ['key' => 'treatments', 'label' => 'Treatment plans', 'href' => 'treatments.php', 'icon' => 'fa-tooth'],
-    ['key' => 'profile', 'label' => 'Profile', 'href' => 'profile.php', 'icon' => 'fa-id-card'],
-];
-
-clinicPortalStart($context, 'Dental Records', 'records', $navigation);
+clinicPortalStart($context, 'Dental Records', 'records', clinicDentistNavigation());
 ?>
 <section class="card">
     <h3>Select patient</h3>

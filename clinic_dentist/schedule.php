@@ -26,16 +26,7 @@ $stmt = $pdo->prepare("SELECT a.appointment_id, a.appointment_date, a.status, a.
 $stmt->execute([$context['clinic_id'], $context['staff_id'], $rangeStart->format('Y-m-d H:i:s'), $rangeEnd->format('Y-m-d H:i:s')]);
 $appointments = $stmt->fetchAll();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'schedule', 'label' => 'My Schedule', 'href' => 'schedule.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'records', 'label' => 'Dental Records', 'href' => 'records.php', 'icon' => 'fa-notes-medical'],
-    ['key' => 'treatments', 'label' => 'Treatment plans', 'href' => 'treatments.php', 'icon' => 'fa-tooth'],
-    ['key' => 'profile', 'label' => 'Profile', 'href' => 'profile.php', 'icon' => 'fa-id-card'],
-];
-
-clinicPortalStart($context, 'My Schedule', 'schedule', $navigation);
+clinicPortalStart($context, 'My Schedule', 'schedule', clinicDentistNavigation());
 ?>
 <section class="card">
     <div class="week-nav">

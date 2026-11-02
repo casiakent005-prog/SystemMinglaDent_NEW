@@ -373,6 +373,16 @@ td {
     color: #721c24;
 }
 
+.badge.published {
+    background: #d4edda;
+    color: #155724;
+}
+
+.badge.unpublished {
+    background: #e2e3e5;
+    color: #383d41;
+}
+
 .empty-state {
     padding: 20px 0;
     color: #7f8c8d;
