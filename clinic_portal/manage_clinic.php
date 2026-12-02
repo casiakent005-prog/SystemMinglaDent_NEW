@@ -1,5 +1,6 @@
 <?php
 require_once 'bootstrap.php';
+require_once __DIR__ . '/../includes/clinic_location.php';
 
 $context = clinicPortalRequireRoles(['clinic_admin', 'dentist', 'assistant']);
 $clinicId = (int) $context['clinic_id'];
@@ -38,6 +39,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($clinicName === '' || $address === '' || $contact === '' || $hours === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             $message = 'Clinic name, address, phone, opening days/hours, and a valid email are required.';
+            $messageType = 'error';
+        } elseif (!clinicAddressIsInMinglanilla($address)) {
+            $message = 'Clinic addresses must be in Minglanilla, Cebu.';
             $messageType = 'error';
         } elseif ($mapLocation !== '' && (!filter_var($mapLocation, FILTER_VALIDATE_URL) || !str_starts_with($mapLocation, 'https://'))) {
             $message = 'Map location must be an HTTPS link.';
@@ -154,7 +158,7 @@ if ($context['staff_role'] === 'clinic_admin') {
         <input type="hidden" name="action" value="update_clinic">
         <div class="form-field"><label for="clinic_name">Clinic name</label><input id="clinic_name" name="clinic_name" value="<?php echo clinicPortalEscape($clinic['clinic_name']); ?>" maxlength="255" required></div>
         <div class="form-field"><label for="contact_number">Contact number</label><input id="contact_number" name="contact_number" value="<?php echo clinicPortalEscape($clinic['contact_number']); ?>" maxlength="20" required></div>
-        <div class="form-field full"><label for="address">Address</label><input id="address" name="address" value="<?php echo clinicPortalEscape($clinic['address']); ?>" maxlength="255" required></div>
+        <div class="form-field full"><label for="address">Address (Minglanilla, Cebu)</label><input id="address" name="address" value="<?php echo clinicPortalEscape($clinic['address']); ?>" maxlength="255" placeholder="Barangay, Minglanilla, Cebu" required></div>
         <div class="form-field"><label for="email">Public email</label><input id="email" name="email" type="email" value="<?php echo clinicPortalEscape($clinic['email']); ?>" maxlength="255" required></div>
         <div class="form-field"><label for="operating_hours">Open days and hours</label><input id="operating_hours" name="operating_hours" value="<?php echo clinicPortalEscape($clinic['operating_hours']); ?>" maxlength="255" placeholder="Mon-Fri: 8 AM-5 PM; Sat: 8 AM-12 PM" required></div>
         <div class="form-field full"><label for="map_location">HTTPS map link</label><input id="map_location" name="map_location" type="url" value="<?php echo clinicPortalEscape($clinic['map_location']); ?>" placeholder="https://maps.google.com/..."></div>

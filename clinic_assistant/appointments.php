@@ -49,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 try {
                     $pdo->beginTransaction();
-                    $conflictStmt = $pdo->prepare("SELECT appointment_id FROM appointments WHERE clinic_id = ? AND staff_id = ? AND status = 'scheduled' AND appointment_date < ? AND COALESCE(appointment_end, DATE_ADD(appointment_date, INTERVAL 60 MINUTE)) > ? LIMIT 1");
+                    $conflictStmt = $pdo->prepare("SELECT appointment_id FROM appointments WHERE clinic_id = ? AND staff_id = ? AND status IN ('scheduled', 'confirmed') AND appointment_date < ? AND COALESCE(appointment_end, DATE_ADD(appointment_date, INTERVAL 60 MINUTE)) > ? LIMIT 1");
                     $conflictStmt->execute([$context['clinic_id'], $staffId, $appointmentEnd->format('Y-m-d H:i:s'), $appointmentDate->format('Y-m-d H:i:s')]);
                     if ($conflictStmt->fetchColumn()) {
                         $pdo->rollBack();
@@ -88,6 +88,57 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!in_array($status, ['scheduled', 'completed', 'cancelled', 'no-show'], true)) {
             $message = 'Choose a valid appointment status.';
             $messageType = 'error';
+        } elseif ($status === 'scheduled') {
+            $appointmentStmt = $pdo->prepare("SELECT staff_id FROM appointments WHERE appointment_id = ? AND clinic_id = ? LIMIT 1");
+            $appointmentStmt->execute([$appointmentId, $context['clinic_id']]);
+            $staffId = (int) $appointmentStmt->fetchColumn();
+            if ($staffId < 1) {
+                $message = 'Appointment not found or has no assigned dentist.';
+                $messageType = 'error';
+            } else {
+                $lockName = 'mdd_' . $context['clinic_id'] . '_' . $staffId;
+                $lockStmt = $pdo->prepare('SELECT GET_LOCK(?, 5)');
+                $lockStmt->execute([$lockName]);
+                if ((int) $lockStmt->fetchColumn() !== 1) {
+                    $message = 'The dentist schedule is busy. Try again.';
+                    $messageType = 'error';
+                } else {
+                    try {
+                        $pdo->beginTransaction();
+                        $currentStmt = $pdo->prepare("SELECT staff_id, appointment_date, appointment_end FROM appointments WHERE appointment_id = ? AND clinic_id = ? LIMIT 1 FOR UPDATE");
+                        $currentStmt->execute([$appointmentId, $context['clinic_id']]);
+                        $appointment = $currentStmt->fetch();
+                        if (!$appointment || (int) $appointment['staff_id'] !== $staffId) {
+                            $pdo->rollBack();
+                            $message = 'Appointment not found or its dentist assignment changed.';
+                            $messageType = 'error';
+                        } else {
+                            $appointmentEnd = $appointment['appointment_end'] ?: date('Y-m-d H:i:s', strtotime($appointment['appointment_date']) + 3600);
+                            $conflictStmt = $pdo->prepare("SELECT appointment_id FROM appointments WHERE clinic_id = ? AND staff_id = ? AND status IN ('scheduled', 'confirmed') AND appointment_date < ? AND COALESCE(appointment_end, DATE_ADD(appointment_date, INTERVAL 60 MINUTE)) > ? AND appointment_id <> ? LIMIT 1");
+                            $conflictStmt->execute([$context['clinic_id'], $staffId, $appointmentEnd, $appointment['appointment_date'], $appointmentId]);
+                            if ($conflictStmt->fetchColumn()) {
+                                $pdo->rollBack();
+                                $message = 'That dentist already has an appointment during this time.';
+                                $messageType = 'error';
+                            } else {
+                                $pdo->prepare("UPDATE appointments SET status = 'scheduled' WHERE appointment_id = ? AND clinic_id = ?")->execute([$appointmentId, $context['clinic_id']]);
+                                clinicPortalAudit($pdo, (int) $context['user_id'], (int) $context['clinic_id'], 'assistant.appointment_status_updated', 'appointment', $appointmentId);
+                                $pdo->commit();
+                                $message = 'Appointment scheduled.';
+                            }
+                        }
+                    } catch (Throwable $exception) {
+                        if ($pdo->inTransaction()) {
+                            $pdo->rollBack();
+                        }
+                        $message = 'Could not schedule the appointment.';
+                        $messageType = 'error';
+                    } finally {
+                        $releaseStmt = $pdo->prepare('SELECT RELEASE_LOCK(?)');
+                        $releaseStmt->execute([$lockName]);
+                    }
+                }
+            }
         } else {
             try {
                 $pdo->beginTransaction();

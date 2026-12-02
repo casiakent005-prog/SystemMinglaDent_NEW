@@ -47,7 +47,7 @@ $monthRevenue->execute([$clinicId, $monthStart . ' 00:00:00', $monthEnd . ' 23:5
 $monthRevenue = $monthRevenue->fetchColumn();
 
 // Unpaid Balances (unpaid + partial invoices)
-$unpaidBalances = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM clinic_invoices WHERE clinic_id = ? AND status IN ('unpaid', 'partial')");
+$unpaidBalances = $pdo->prepare("SELECT COALESCE(SUM(GREATEST(i.amount - COALESCE(paid.total_paid, 0), 0)), 0) FROM clinic_invoices i LEFT JOIN (SELECT invoice_id, SUM(amount) AS total_paid FROM clinic_payments WHERE payment_status = 'paid' AND invoice_id IS NOT NULL GROUP BY invoice_id) paid ON paid.invoice_id = i.invoice_id WHERE i.clinic_id = ? AND i.status IN ('unpaid', 'partial')");
 $unpaidBalances->execute([$clinicId]);
 $unpaidBalances = $unpaidBalances->fetchColumn();
 

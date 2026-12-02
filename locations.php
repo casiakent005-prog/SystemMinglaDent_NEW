@@ -1,10 +1,12 @@
 <?php
 require_once 'database/config.php';
+require_once 'includes/clinic_ratings.php';
 $search = trim($_GET['q'] ?? '');
 $pattern = '%' . $search . '%';
-$stmt = $pdo->prepare("SELECT c.clinic_id, c.clinic_name, c.address, c.contact_number, c.email, c.operating_hours, c.map_location, c.status, dentists.dentist_names, GROUP_CONCAT(DISTINCT s.service_name ORDER BY s.service_name SEPARATOR ', ') AS service_names, MIN(sf.amount) AS lowest_fee, MAX(sf.amount) AS highest_fee, AVG(r.rating_average) AS average_rating FROM clinics c LEFT JOIN service_fees sf ON sf.clinic_id = c.clinic_id AND EXISTS (SELECT 1 FROM services active_service WHERE active_service.service_id = sf.service_id AND active_service.clinic_id = c.clinic_id AND active_service.status = 'active') LEFT JOIN services s ON s.service_id = sf.service_id AND s.clinic_id = c.clinic_id AND s.status = 'active' LEFT JOIN (SELECT cs.clinic_id, GROUP_CONCAT(DISTINCT au.name ORDER BY au.name SEPARATOR ', ') AS dentist_names FROM clinic_staff cs INNER JOIN auth_users au ON au.id = cs.user_id WHERE (cs.role = 'dentist' OR (cs.role = 'clinic_admin' AND cs.is_dentist = 1)) AND au.status = 'active' GROUP BY cs.clinic_id) dentists ON dentists.clinic_id = c.clinic_id LEFT JOIN (SELECT clinic_id, AVG(rating) AS rating_average FROM clinic_ratings WHERE status = 'published' GROUP BY clinic_id) r ON r.clinic_id = c.clinic_id WHERE c.status = 'approved' AND (? = '' OR c.clinic_name LIKE ? OR c.address LIKE ? OR s.service_name LIKE ?) GROUP BY c.clinic_id ORDER BY (c.status = 'approved') DESC, c.clinic_name LIMIT 50");
+$stmt = $pdo->prepare("SELECT c.clinic_id, c.clinic_name, c.address, c.contact_number, c.email, c.operating_hours, c.map_location, c.status, dentists.dentist_names, GROUP_CONCAT(DISTINCT s.service_name ORDER BY s.service_name SEPARATOR ', ') AS service_names, MIN(sf.amount) AS lowest_fee, MAX(sf.amount) AS highest_fee, AVG(r.rating_average) AS average_rating, MAX(r.rating_count) AS rating_count FROM clinics c LEFT JOIN service_fees sf ON sf.clinic_id = c.clinic_id AND EXISTS (SELECT 1 FROM services active_service WHERE active_service.service_id = sf.service_id AND active_service.clinic_id = c.clinic_id AND active_service.status = 'active') LEFT JOIN services s ON s.service_id = sf.service_id AND s.clinic_id = c.clinic_id AND s.status = 'active' LEFT JOIN (SELECT cs.clinic_id, GROUP_CONCAT(DISTINCT au.name ORDER BY au.name SEPARATOR ', ') AS dentist_names FROM clinic_staff cs INNER JOIN auth_users au ON au.id = cs.user_id WHERE (cs.role = 'dentist' OR (cs.role = 'clinic_admin' AND cs.is_dentist = 1)) AND au.status = 'active' GROUP BY cs.clinic_id) dentists ON dentists.clinic_id = c.clinic_id LEFT JOIN (SELECT clinic_id, AVG(rating) AS rating_average, COUNT(*) AS rating_count FROM clinic_ratings WHERE status = 'published' GROUP BY clinic_id) r ON r.clinic_id = c.clinic_id WHERE c.status = 'approved' AND LOWER(c.address) LIKE '%minglanilla%' AND LOWER(c.address) LIKE '%cebu%' AND (? = '' OR c.clinic_name LIKE ? OR c.address LIKE ? OR s.service_name LIKE ?) GROUP BY c.clinic_id ORDER BY (c.status = 'approved') DESC, c.clinic_name LIMIT 50");
 $stmt->execute([$search, $pattern, $pattern, $pattern]);
 $clinics = $stmt->fetchAll();
+$clinicReviews = clinicPublicReviewsByClinic($pdo, array_column($clinics, 'clinic_id'));
 $clinicImages = [
     'https://images.unsplash.com/photo-1629909613654-28e377c37b09?auto=format&fit=crop&w=640&q=80',
     'https://images.unsplash.com/photo-1606811841689-23dfddce3e95?auto=format&fit=crop&w=640&q=80',
@@ -312,13 +314,21 @@ require_once 'includes/header.php';
                     <h3><?php echo htmlspecialchars($clinic['clinic_name'], ENT_QUOTES, 'UTF-8'); ?></h3>
                     <p class="clinic-address"><?php echo htmlspecialchars($clinic['address'], ENT_QUOTES, 'UTF-8'); ?></p>
                     <p class="clinic-dentists"><i class="fas fa-user-md"></i> Dentists: <?php echo htmlspecialchars($clinic['dentist_names'] ?: 'Not listed', ENT_QUOTES, 'UTF-8'); ?></p>
-                    <?php if ($clinic['average_rating'] !== null): ?><p class="clinic-rating"><i class="fas fa-star"></i><?php echo number_format((float) $clinic['average_rating'], 1); ?></p><?php endif; ?>
+                    <?php if ($clinic['average_rating'] !== null): ?><p class="clinic-rating"><i class="fas fa-star"></i><?php echo number_format((float) $clinic['average_rating'], 1); ?> / 5 (<?php echo (int) $clinic['rating_count']; ?>)</p><?php endif; ?>
+                    <?php if (!empty($clinicReviews[(int) $clinic['clinic_id']])): ?>
+                        <details class="clinic-reviews">
+                            <summary>Read recent reviews</summary>
+                            <?php foreach ($clinicReviews[(int) $clinic['clinic_id']] as $review): ?>
+                                <p><strong><?php echo (int) $review['rating']; ?>/5</strong> — <?php echo htmlspecialchars($review['feedback'], ENT_QUOTES, 'UTF-8'); ?><br><small><?php echo htmlspecialchars(date('M j, Y', strtotime($review['created_at'])), ENT_QUOTES, 'UTF-8'); ?></small></p>
+                            <?php endforeach; ?>
+                        </details>
+                    <?php endif; ?>
                     <p>Services: <?php echo htmlspecialchars($clinic['service_names'] ?: 'Contact clinic for current services', ENT_QUOTES, 'UTF-8'); ?></p>
                     <p>Fees: <?php echo $clinic['lowest_fee'] === null ? 'Contact clinic' : '₱' . number_format((float) $clinic['lowest_fee'], 2) . ($clinic['highest_fee'] > $clinic['lowest_fee'] ? ' - ₱' . number_format((float) $clinic['highest_fee'], 2) : ''); ?></p>
                     <p><?php echo htmlspecialchars($clinic['contact_number'], ENT_QUOTES, 'UTF-8'); ?></p>
                     <p class="clinic-hours"><i class="fas fa-clock"></i> Open: <?php echo htmlspecialchars($clinic['operating_hours'] ?: 'Hours not set', ENT_QUOTES, 'UTF-8'); ?></p>
                     <div class="clinic-actions">
-                        <?php if ($clinic['status'] === 'approved'): ?><a class="book-btn" href="patients/appointments.php?clinic_id=<?php echo (int) $clinic['clinic_id']; ?>" onclick="event.stopPropagation(); checkLogin(event, <?php echo (int) $clinic['clinic_id']; ?>);">Book appointment</a><?php else: ?><span class="map-link" aria-disabled="true">Booking unavailable</span><?php endif; ?>
+                        <?php if ($clinic['status'] === 'approved'): ?><a class="book-btn" href="patients/appointments.php?clinic_id=<?php echo (int) $clinic['clinic_id']; ?>" onclick="event.stopPropagation(); checkLogin(event, <?php echo (int) $clinic['clinic_id']; ?>);">Schedule &amp; Appointment</a><?php else: ?><span class="map-link" aria-disabled="true">Booking unavailable</span><?php endif; ?>
                         <?php if ($clinic['map_location'] && filter_var($clinic['map_location'], FILTER_VALIDATE_URL) && str_starts_with($clinic['map_location'], 'https://')): ?><a class="map-link" href="<?php echo htmlspecialchars($clinic['map_location'], ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener" onclick="event.stopPropagation();">Open map</a><?php endif; ?>
                     </div>
                 </div>

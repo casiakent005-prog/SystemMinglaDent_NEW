@@ -50,7 +50,6 @@ function clinicAdminNavigation(string $adminBase = '', string $portalBase = '../
         ['key' => 'reports', 'label' => 'Reports', 'href' => $adminBase . 'reports.php', 'icon' => 'fa-chart-line'],
         ['key' => 'staff', 'label' => 'Staff Management', 'href' => $adminBase . 'clinic_staff.php', 'icon' => 'fa-users'],
         ['key' => 'patients', 'label' => 'Patients', 'href' => $adminBase . 'patients.php', 'icon' => 'fa-user'],
-        ['key' => 'schedules', 'label' => 'Dentist Schedules', 'href' => $adminBase . 'schedules.php', 'icon' => 'fa-clock'],
         ['key' => 'services', 'label' => 'Services', 'href' => $adminBase . 'services.php', 'icon' => 'fa-tooth'],
         ['key' => 'fees', 'label' => 'Fees', 'href' => $adminBase . 'fees.php', 'icon' => 'fa-dollar-sign'],
         ['key' => 'activity', 'label' => 'Activity Log', 'href' => $adminBase . 'activity.php', 'icon' => 'fa-clipboard-list'],
@@ -111,25 +110,39 @@ function clinicPortalAudit(PDO $pdo, ?int $actorId, ?int $clinicId, string $acti
     $stmt->execute([$actorId, $clinicId, $action, $entityType, $entityId, $_SERVER['REMOTE_ADDR'] ?? null]);
 }
 
-function clinicPortalQueueAppointmentNotice(PDO $pdo, array $patient, int $clinicId, int $appointmentId, string $appointmentDate, string $type): void
+function clinicPortalQueueAppointmentNotice(PDO $pdo, array $patient, int $clinicId, int $appointmentId, string $appointmentDate, string $type): int
 {
     $clinicStmt = $pdo->prepare("SELECT clinic_name FROM clinics WHERE clinic_id = ?");
     $clinicStmt->execute([$clinicId]);
     $clinicName = (string) $clinicStmt->fetchColumn();
     $dateLabel = date('M j, Y g:i A', strtotime($appointmentDate));
-    $message = $type === 'cancellation'
-        ? "Your appointment at {$clinicName} on {$dateLabel} was cancelled."
-        : "Your appointment at {$clinicName} is scheduled for {$dateLabel}.";
+    if ($type === 'cancellation') {
+        $message = "Your appointment at {$clinicName} on {$dateLabel} was cancelled.";
+    } elseif ($type === 'confirmed') {
+        $message = "Your appointment at {$clinicName} on {$dateLabel} has been confirmed.";
+    } else {
+        $message = "Your appointment at {$clinicName} is scheduled for {$dateLabel}.";
+    }
     $recipients = [['email', $patient['email'] ?? null], ['sms', $patient['mobile_number'] ?? null]];
     $stmt = $pdo->prepare("INSERT INTO notification_queue (clinic_id, patient_user_id, appointment_id, channel, notification_type, recipient, message, send_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+    $notificationType = $type === 'confirmed' ? 'confirmation' : $type;
+    $queuedNotifications = 0;
 
     foreach ($recipients as [$channel, $recipient]) {
         if ($recipient) {
-            $stmt->execute([$clinicId, $patient['user_id'] ?? null, $appointmentId, $channel, $type, $recipient, $message, date('Y-m-d H:i:s')]);
+            $stmt->execute([$clinicId, $patient['user_id'] ?? null, $appointmentId, $channel, $notificationType, $recipient, $message, date('Y-m-d H:i:s')]);
+            $queuedNotifications++;
         }
     }
 
-    if ($type !== 'cancellation') {
+    $shouldQueueReminder = $type !== 'cancellation';
+    if ($type === 'confirmed') {
+        $reminderStmt = $pdo->prepare("SELECT notification_id FROM notification_queue WHERE appointment_id = ? AND notification_type = 'reminder' AND status IN ('pending', 'sent') LIMIT 1");
+        $reminderStmt->execute([$appointmentId]);
+        $shouldQueueReminder = !$reminderStmt->fetchColumn();
+    }
+
+    if ($shouldQueueReminder) {
         $reminderAt = max(time(), strtotime($appointmentDate) - 86400);
         $reminderMessage = "Reminder: your appointment at {$clinicName} is on {$dateLabel}.";
         foreach ($recipients as [$channel, $recipient]) {
@@ -138,4 +151,19 @@ function clinicPortalQueueAppointmentNotice(PDO $pdo, array $patient, int $clini
             }
         }
     }
+
+    return $queuedNotifications;
+}
+
+function clinicPortalReturningPatientCount(PDO $pdo, string $rangeStart, string $rangeEnd, ?int $clinicId = null): int
+{
+    $clinicCondition = $clinicId === null ? '' : ' AND a_cur.clinic_id = ?';
+    $stmt = $pdo->prepare("SELECT COUNT(DISTINCT a_cur.patient_id) FROM appointments a_cur WHERE a_cur.status = 'completed' AND a_cur.appointment_date >= ? AND a_cur.appointment_date < ?{$clinicCondition} AND EXISTS (SELECT 1 FROM appointments a_prev WHERE a_prev.clinic_id = a_cur.clinic_id AND a_prev.patient_id = a_cur.patient_id AND a_prev.status = 'completed' AND a_prev.appointment_date < a_cur.appointment_date)");
+    $params = [$rangeStart, $rangeEnd];
+    if ($clinicId !== null) {
+        $params[] = $clinicId;
+    }
+    $stmt->execute($params);
+
+    return (int) $stmt->fetchColumn();
 }

@@ -5,6 +5,7 @@ function systemAdminStart(array $admin, string $title, string $activePage): void
         ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
         ['key' => 'clinics', 'label' => 'Clinics', 'href' => 'clinics.php', 'icon' => 'fa-hospital'],
         ['key' => 'marketplace', 'label' => 'Marketplace', 'href' => 'marketplace.php', 'icon' => 'fa-store'],
+        ['key' => 'ratings', 'label' => 'Ratings & reviews', 'href' => 'ratings.php', 'icon' => 'fa-star'],
         ['key' => 'users', 'label' => 'Users', 'href' => 'users.php', 'icon' => 'fa-users'],
         ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
         ['key' => 'activity', 'label' => 'Activity Log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],

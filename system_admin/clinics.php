@@ -2,6 +2,7 @@
 require_once 'bootstrap.php';
 require_once 'layout.php';
 require_once __DIR__ . '/../includes/clinic_applications.php';
+require_once __DIR__ . '/../includes/clinic_location.php';
 
 $admin = systemAdminContext();
 $csrfToken = clinicPortalCsrfToken();
@@ -54,6 +55,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($clinicName === '' || $address === '' || $phone === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || !in_array($status, $validStatuses, true)) {
             $message = 'Enter a clinic name, address, contact number, valid email, and status.';
             $messageType = 'error';
+        } elseif (!clinicAddressIsInMinglanilla($address)) {
+            $message = 'Clinic addresses must be in Minglanilla, Cebu.';
+            $messageType = 'error';
         } elseif ($mapLocation !== '' && (!filter_var($mapLocation, FILTER_VALIDATE_URL) || !str_starts_with($mapLocation, 'https://'))) {
             $message = 'Map location must be an HTTPS URL.';
             $messageType = 'error';
@@ -82,15 +86,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         ];
         $status = $statusByAction[$action];
         $reason = is_string($_POST['reason'] ?? null) ? trim($_POST['reason']) : '';
+        if ($status === 'approved') {
+            $addressStmt = $pdo->prepare('SELECT address FROM clinics WHERE clinic_id = ? LIMIT 1');
+            $addressStmt->execute([$clinicId]);
+            $clinicAddress = $addressStmt->fetchColumn();
+            if ($clinicAddress === false) {
+                throw new RuntimeException('Clinic not found.');
+            }
+            if (!clinicAddressIsInMinglanilla((string) $clinicAddress)) {
+                throw new RuntimeException('Only clinics in Minglanilla, Cebu can be approved for this platform.');
+            }
+        }
         clinicReviewDecision($pdo, (int) $admin['user_id'], $clinicId, $status, $reason);
         $message = 'Clinic status changed to ' . $status . '.';
     } elseif ($action === 'publish_listing') {
-        $stmt = $pdo->prepare("SELECT status FROM clinics WHERE clinic_id = ?");
+        $stmt = $pdo->prepare("SELECT status, address FROM clinics WHERE clinic_id = ?");
         $stmt->execute([$clinicId]);
         $clinic = $stmt->fetch();
 
         if (!$clinic) {
             $message = 'Clinic not found.';
+            $messageType = 'error';
+        } elseif (!clinicAddressIsInMinglanilla($clinic['address'])) {
+            $message = 'Only clinics in Minglanilla, Cebu can be published to the marketplace.';
             $messageType = 'error';
         } elseif ($clinic['status'] !== 'approved') {
             $message = 'Only approved clinics can be published to the marketplace.';
@@ -143,7 +161,7 @@ systemAdminStart($admin, 'Clinic directory', 'clinics');
         <input type="hidden" name="action" value="create_clinic">
         <div class="form-field"><label for="new_clinic_name">Clinic name</label><input id="new_clinic_name" name="clinic_name" maxlength="255" required></div>
         <div class="form-field"><label for="new_contact">Contact number</label><input id="new_contact" name="contact_number" maxlength="20" required></div>
-        <div class="form-field full"><label for="new_address">Address</label><input id="new_address" name="address" maxlength="255" required></div>
+        <div class="form-field full"><label for="new_address">Address (Minglanilla, Cebu)</label><input id="new_address" name="address" maxlength="255" placeholder="Barangay, Minglanilla, Cebu" required></div>
         <div class="form-field"><label for="new_email">Public email</label><input id="new_email" name="email" type="email" maxlength="255" required></div>
         <div class="form-field"><label for="new_hours">Opening days and hours</label><input id="new_hours" name="operating_hours" maxlength="255" placeholder="Mon-Fri 8 AM-5 PM"></div>
         <div class="form-field full"><label for="new_map">HTTPS map link</label><input id="new_map" name="map_location" type="url" placeholder="https://maps.google.com/..."></div>
@@ -195,7 +213,7 @@ systemAdminStart($admin, 'Clinic directory', 'clinics');
                         <?php if (in_array($clinic['status'], ['rejected', 'suspended'], true)): ?><button class="button secondary" name="action" value="restore_clinic">Return to pending</button><?php endif; ?>
                     </div>
                 </form>
-                <details><summary style="cursor:pointer;">Edit listing</summary><form method="post" class="form-grid" style="min-width:320px;margin-top:10px;"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="update_clinic"><input type="hidden" name="clinic_id" value="<?php echo (int) $clinic['clinic_id']; ?>"><div class="form-field full"><label>Clinic name</label><input name="clinic_name" value="<?php echo clinicPortalEscape($clinic['clinic_name']); ?>" maxlength="255" required></div><div class="form-field full"><label>Address</label><input name="address" value="<?php echo clinicPortalEscape($clinic['address']); ?>" maxlength="255" required></div><div class="form-field"><label>Contact</label><input name="contact_number" value="<?php echo clinicPortalEscape($clinic['contact_number']); ?>" maxlength="20" required></div><div class="form-field"><label>Email</label><input name="email" type="email" value="<?php echo clinicPortalEscape($clinic['email']); ?>" required></div><div class="form-field full"><label>Opening days/hours</label><input name="operating_hours" value="<?php echo clinicPortalEscape($clinic['operating_hours']); ?>" maxlength="255"></div><div class="form-field full"><label>Map URL</label><input name="map_location" type="url" value="<?php echo clinicPortalEscape($clinic['map_location']); ?>"></div><div class="form-field full"><button class="button secondary" type="submit">Save listing</button></div></form></details>
+                <details><summary style="cursor:pointer;">Edit listing</summary><form method="post" class="form-grid" style="min-width:320px;margin-top:10px;"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="update_clinic"><input type="hidden" name="clinic_id" value="<?php echo (int) $clinic['clinic_id']; ?>"><div class="form-field full"><label>Clinic name</label><input name="clinic_name" value="<?php echo clinicPortalEscape($clinic['clinic_name']); ?>" maxlength="255" required></div><div class="form-field full"><label>Address (Minglanilla, Cebu)</label><input name="address" value="<?php echo clinicPortalEscape($clinic['address']); ?>" maxlength="255" placeholder="Barangay, Minglanilla, Cebu" required></div><div class="form-field"><label>Contact</label><input name="contact_number" value="<?php echo clinicPortalEscape($clinic['contact_number']); ?>" maxlength="20" required></div><div class="form-field"><label>Email</label><input name="email" type="email" value="<?php echo clinicPortalEscape($clinic['email']); ?>" required></div><div class="form-field full"><label>Opening days/hours</label><input name="operating_hours" value="<?php echo clinicPortalEscape($clinic['operating_hours']); ?>" maxlength="255"></div><div class="form-field full"><label>Map URL</label><input name="map_location" type="url" value="<?php echo clinicPortalEscape($clinic['map_location']); ?>"></div><div class="form-field full"><button class="button secondary" type="submit">Save listing</button></div></form></details>
             </div></td>
         </tr>
     <?php endforeach; ?>

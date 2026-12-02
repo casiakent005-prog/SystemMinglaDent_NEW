@@ -1,6 +1,7 @@
 <?php
 require_once 'bootstrap.php';
 require_once 'layout.php';
+require_once __DIR__ . '/../includes/clinic_location.php';
 
 $admin = systemAdminContext();
 $csrfToken = clinicPortalCsrfToken();
@@ -13,12 +14,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $clinicId = (int) ($_POST['clinic_id'] ?? 0);
 
     if ($action === 'publish_listing') {
-        $stmt = $pdo->prepare("SELECT status FROM clinics WHERE clinic_id = ?");
+        $stmt = $pdo->prepare("SELECT status, address FROM clinics WHERE clinic_id = ?");
         $stmt->execute([$clinicId]);
         $clinic = $stmt->fetch();
 
         if (!$clinic) {
             $message = 'Clinic not found.';
+            $messageType = 'error';
+        } elseif (!clinicAddressIsInMinglanilla($clinic['address'])) {
+            $message = 'Only clinics in Minglanilla, Cebu can be published to the marketplace.';
             $messageType = 'error';
         } elseif ($clinic['status'] !== 'approved') {
             $message = 'Only approved clinics can be published to the marketplace.';

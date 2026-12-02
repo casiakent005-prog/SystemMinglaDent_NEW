@@ -41,9 +41,9 @@ $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE appointment_date 
 $stmt->execute([$rangeStart, $rangeEnd]);
 $appointmentReports['total'] = (int) $stmt->fetchColumn();
 
-$stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE status = 'pending' AND appointment_date >= ? AND appointment_date < ?");
+$stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE status = 'scheduled' AND appointment_date >= ? AND appointment_date < ?");
 $stmt->execute([$rangeStart, $rangeEnd]);
-$appointmentReports['pending'] = (int) $stmt->fetchColumn();
+$appointmentReports['scheduled'] = (int) $stmt->fetchColumn();
 
 $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE status = 'confirmed' AND appointment_date >= ? AND appointment_date < ?");
 $stmt->execute([$rangeStart, $rangeEnd]);
@@ -56,6 +56,7 @@ $appointmentReports['completed'] = (int) $stmt->fetchColumn();
 $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE status = 'cancelled' AND appointment_date >= ? AND appointment_date < ?");
 $stmt->execute([$rangeStart, $rangeEnd]);
 $appointmentReports['cancelled'] = (int) $stmt->fetchColumn();
+$appointmentReports['returning_patients'] = clinicPortalReturningPatientCount($pdo, $rangeStart, $rangeEnd);
 
 // D. Marketplace Reports
 $marketplaceReports = [
@@ -99,12 +100,14 @@ systemAdminStart($admin, 'Reports', 'reports');
 
 <section class="card">
     <h3>C. Appointment Reports (<?php echo clinicPortalEscape($startDate->format('M j, Y')); ?> - <?php echo clinicPortalEscape($endDate->format('M j, Y')); ?>)</h3>
+    <p>Returning patients had a previous completed visit at the same clinic before at least one completed visit in this date range.</p>
     <div class="content-grid">
         <div class="stat-card"><div><strong><?php echo $appointmentReports['total']; ?></strong><span>Total Appointments</span></div><i class="fas fa-calendar-check"></i></div>
-        <div class="stat-card"><div><strong><?php echo $appointmentReports['pending']; ?></strong><span>Pending</span></div><i class="fas fa-clock"></i></div>
+        <div class="stat-card"><div><strong><?php echo $appointmentReports['scheduled']; ?></strong><span>Scheduled</span></div><i class="fas fa-clock"></i></div>
         <div class="stat-card"><div><strong><?php echo $appointmentReports['confirmed']; ?></strong><span>Confirmed</span></div><i class="fas fa-check"></i></div>
         <div class="stat-card"><div><strong><?php echo $appointmentReports['completed']; ?></strong><span>Completed</span></div><i class="fas fa-check-double"></i></div>
         <div class="stat-card"><div><strong><?php echo $appointmentReports['cancelled']; ?></strong><span>Cancelled</span></div><i class="fas fa-times"></i></div>
+        <div class="stat-card"><div><strong><?php echo $appointmentReports['returning_patients']; ?></strong><span>Returning Patients</span></div><i class="fas fa-user-check"></i></div>
     </div>
 </section>
 

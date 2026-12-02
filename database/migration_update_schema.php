@@ -77,8 +77,28 @@ try {
 
     echo "   auth_users table updated successfully.<br><br>";
 
-    // 2. Create or update patient_profiles table
-    echo "2. Creating/updating patient_profiles table...<br>";
+    // 2. Keep the appointment confirmation status supported by the schema
+    echo "2. Updating appointment statuses...<br>";
+    $appointmentStatus = null;
+    foreach ($pdo->query("SHOW COLUMNS FROM appointments LIKE 'status'")->fetchAll() as $column) {
+        $appointmentStatus = $column;
+        break;
+    }
+
+    if (!$appointmentStatus) {
+        throw new RuntimeException('The appointments.status column is missing.');
+    }
+
+    if (strpos(strtolower($appointmentStatus['Type']), "'confirmed'") === false) {
+        $pdo->exec("ALTER TABLE appointments MODIFY COLUMN status ENUM('scheduled', 'confirmed', 'completed', 'cancelled', 'no-show') NOT NULL DEFAULT 'scheduled'");
+        echo "   - Added the confirmed appointment status<br>";
+    }
+
+    $pdo->exec("UPDATE appointments SET status = 'confirmed' WHERE status = ''");
+    echo "   Appointment statuses updated successfully.<br><br>";
+
+    // 3. Create or update patient_profiles table
+    echo "3. Creating/updating patient_profiles table...<br>";
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS patient_profiles (
         profile_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -96,8 +116,8 @@ try {
     )");
     echo "   patient_profiles table ready.<br><br>";
 
-    // 3. Create password_reset_tokens table
-    echo "3. Creating password_reset_tokens table...<br>";
+    // 4. Create password_reset_tokens table
+    echo "4. Creating password_reset_tokens table...<br>";
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS password_reset_tokens (
         token_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -112,8 +132,8 @@ try {
     )");
     echo "   password_reset_tokens table created.<br><br>";
 
-    // 4. Create remember_tokens table for "Remember Me" functionality
-    echo "4. Creating remember_tokens table...<br>";
+    // 5. Create remember_tokens table for "Remember Me" functionality
+    echo "5. Creating remember_tokens table...<br>";
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS remember_tokens (
         token_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -128,8 +148,8 @@ try {
     )");
     echo "   remember_tokens table created.<br><br>";
 
-    // 5. Create social_auth_log table for tracking social authentication attempts
-    echo "5. Creating social_auth_log table...<br>";
+    // 6. Create social_auth_log table for tracking social authentication attempts
+    echo "6. Creating social_auth_log table...<br>";
 
     $pdo->exec("CREATE TABLE IF NOT EXISTS social_auth_log (
         log_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -146,6 +166,22 @@ try {
         INDEX idx_created_at (created_at)
     )");
     echo "   social_auth_log table created.<br><br>";
+
+    // 7. Create the clinic rating and review table
+    echo "7. Creating clinic ratings table...<br>";
+    $pdo->exec("CREATE TABLE IF NOT EXISTS clinic_ratings (
+        rating_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+        clinic_id INT NOT NULL,
+        patient_user_id INT NOT NULL,
+        appointment_id INT NOT NULL,
+        rating TINYINT UNSIGNED NOT NULL,
+        feedback TEXT NULL,
+        status ENUM('pending', 'published', 'hidden') NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE KEY uq_rating_appointment (appointment_id),
+        INDEX idx_ratings_clinic_status (clinic_id, status)
+    )");
+    echo "   clinic_ratings table ready.<br><br>";
 
     echo "<strong>Database schema update completed successfully!</strong><br>";
 

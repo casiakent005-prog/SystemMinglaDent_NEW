@@ -84,7 +84,7 @@ try {
         patient_id INT NOT NULL,
         staff_id INT,
         appointment_date DATETIME NOT NULL,
-        status ENUM('scheduled', 'completed', 'cancelled', 'no-show') NOT NULL DEFAULT 'scheduled',
+        status ENUM('scheduled', 'confirmed', 'completed', 'cancelled', 'no-show') NOT NULL DEFAULT 'scheduled',
         notes TEXT,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
