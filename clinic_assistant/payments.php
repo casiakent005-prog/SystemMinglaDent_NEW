@@ -94,117 +94,10 @@ $todayStmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) AS collected, COUNT(
 $todayStmt->execute([$context['clinic_id']]);
 $todaySummary = $todayStmt->fetch();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'appointments', 'label' => 'Appointments', 'href' => 'appointments.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'payments', 'label' => 'Payments', 'href' => 'payments.php', 'icon' => 'fa-cash-register'],
-    ['key' => 'messages', 'label' => 'Messages', 'href' => 'messages.php', 'icon' => 'fa-envelope'],
-    ['key' => 'activity', 'label' => 'Activity log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],
-    ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
-];
+$navigation = clinicAssistantNavigation();
 
 clinicPortalStart($context, 'Payments', 'payments', $navigation);
 ?>
-<style>
-.payments-intro {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 18px;
-    margin-bottom: 20px;
-    padding: 22px 24px;
-    border: 1px solid #dfe8f7;
-    border-radius: 12px;
-    background: linear-gradient(120deg, #fff 45%, #edf3ff);
-}
-.payments-intro h3 { margin: 0 0 7px; color: #2c3e50; font-size: 19px; }
-.payments-intro p { margin: 0; color: #708198; font-size: 13px; line-height: 1.6; }
-.payments-intro-icon {
-    display: grid;
-    flex: 0 0 52px;
-    width: 52px;
-    height: 52px;
-    place-items: center;
-    border-radius: 14px;
-    background: #e6edfb;
-    color: #5879b8;
-    font-size: 21px;
-}
-.payment-stat-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 16px;
-    margin-bottom: 20px;
-}
-.payment-stat {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 18px 20px;
-    border: 1px solid #edf0f5;
-    border-radius: 10px;
-    background: #fff;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, .04);
-}
-.payment-stat span { display: block; margin-bottom: 6px; color: #728198; font-size: 12px; }
-.payment-stat strong { color: #2c3e50; font-size: 22px; overflow-wrap: anywhere; }
-.payment-stat i {
-    display: grid;
-    flex: 0 0 42px;
-    width: 42px;
-    height: 42px;
-    place-items: center;
-    border-radius: 11px;
-    background: #edf2fc;
-    color: #5879b8;
-}
-.payment-workspace {
-    display: grid;
-    grid-template-columns: minmax(0, 1.55fr) minmax(230px, .75fr);
-    gap: 22px;
-}
-.payment-workspace h3 { margin-bottom: 8px; }
-.section-hint { margin: 0 0 18px; color: #758398; font-size: 13px; line-height: 1.6; }
-.payment-side-note {
-    align-self: start;
-    padding: 18px;
-    border: 1px solid #e3eaf5;
-    border-radius: 9px;
-    background: #f7f9fd;
-}
-.payment-side-note h4 { margin: 0 0 13px; color: #344b68; font-size: 14px; }
-.payment-steps { display: grid; gap: 13px; margin: 0; padding: 0; list-style: none; }
-.payment-steps li { display: grid; grid-template-columns: 25px 1fr; gap: 9px; color: #69798f; font-size: 12px; line-height: 1.5; }
-.payment-steps i { color: #6784c8; margin-top: 2px; }
-.payment-warning { margin: 15px 0 0; padding-top: 13px; border-top: 1px solid #e1e7f0; color: #758398; font-size: 11px; line-height: 1.55; }
-.invoice-balance { margin: 2px 0 0; color: #62758d; font-size: 12px; }
-.payment-empty {
-    padding: 25px 18px;
-    border: 1px dashed #cfd9e8;
-    border-radius: 9px;
-    background: #f9fbfe;
-    text-align: center;
-}
-.payment-empty i { margin-bottom: 10px; color: #7890bd; font-size: 25px; }
-.payment-empty strong { display: block; margin-bottom: 6px; color: #344b68; font-size: 14px; }
-.payment-empty p { max-width: 460px; margin: 0 auto 15px; color: #758398; font-size: 12px; line-height: 1.6; }
-.payment-receipt-link { color: #5575b4; font-weight: 600; text-decoration: none; }
-.payment-receipt-link:hover { text-decoration: underline; }
-.payment-subtext { display: block; margin-top: 4px; color: #7d8999; font-size: 11px; }
-@media (max-width: 850px) {
-    .payment-workspace { grid-template-columns: 1fr; }
-    .payment-side-note { order: 2; }
-}
-@media (max-width: 620px) {
-    .payment-stat-grid { grid-template-columns: 1fr; gap: 10px; }
-    .payment-stat { padding: 15px 17px; }
-    .payments-intro { padding: 18px; }
-    .payments-intro-icon { display: none; }
-}
-</style>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
 <section class="payments-intro">
@@ -283,7 +176,7 @@ clinicPortalStart($context, 'Payments', 'payments', $navigation);
 </section>
 
 <section class="card">
-    <div class="week-nav"><div><h3>Recent payments</h3><p class="section-hint">Latest successful payments recorded for this clinic.</p></div><span class="badge"><?php echo count($payments); ?> shown</span></div>
+    <div class="section-head"><div><h3>Recent payments</h3><p>Latest paid transactions for this clinic. Pending checkouts are not included in the total.</p></div><span class="badge"><?php echo count($payments); ?> shown</span></div>
     <?php if (!$payments): ?>
         <div class="payment-empty">
             <i class="fas fa-receipt" aria-hidden="true"></i>
@@ -292,7 +185,7 @@ clinicPortalStart($context, 'Payments', 'payments', $navigation);
             <?php if ($openInvoices): ?><a class="button-link secondary" href="#record-payment">Record a payment</a><?php endif; ?>
         </div>
     <?php else: ?>
-    <div class="table-wrap"><table>
+    <div class="table-wrap"><table class="admin-table">
         <thead><tr><th>Receipt</th><th>Patient</th><th>Date paid</th><th>Appointment</th><th>Payment type</th><th>Amount received</th><th>Method</th><th>Receipt</th></tr></thead>
         <tbody><?php foreach ($payments as $payment): ?>
             <tr>

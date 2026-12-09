@@ -44,16 +44,7 @@ $appointmentStatus = $pdo->prepare("
 $appointmentStatus->execute([$context['clinic_id']]);
 $appointmentStatus = $appointmentStatus->fetchAll();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'appointments', 'label' => 'Appointments', 'href' => 'appointments.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'payments', 'label' => 'Payments', 'href' => 'payments.php', 'icon' => 'fa-cash-register'],
-    ['key' => 'messages', 'label' => 'Messages', 'href' => 'messages.php', 'icon' => 'fa-envelope'],
-    ['key' => 'activity', 'label' => 'Activity log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],
-    ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
-    ['key' => 'profile', 'label' => 'Profile', 'href' => 'profile.php', 'icon' => 'fa-id-card'],
-];
+$navigation = clinicAssistantNavigation();
 
 clinicPortalStart($context, 'Assistant Dashboard', 'dashboard', $navigation);
 ?>
@@ -64,11 +55,11 @@ clinicPortalStart($context, 'Assistant Dashboard', 'dashboard', $navigation);
 </section>
 
 <section class="card">
-    <div class="week-nav"><h3>Today's Appointments</h3><a class="button-link secondary" href="appointments.php"><i class="fas fa-calendar-alt"></i> Manage appointments</a></div>
+    <div class="section-head"><div><h3>Today's appointments</h3><p>Scheduled and confirmed visits for this clinic.</p></div><a class="button-link secondary" href="appointments.php"><i class="fas fa-calendar-check"></i> Manage appointments</a></div>
     <?php if (!$appointments): ?>
         <p class="empty-state">No appointments are scheduled for today.</p>
     <?php else: ?>
-    <div class="table-wrap"><table>
+    <div class="table-wrap"><table class="admin-table">
         <thead><tr><th>Time</th><th>Patient</th><th>Dentist</th><th>Status</th></tr></thead>
         <tbody><?php foreach ($appointments as $appointment): ?>
             <tr><td><?php echo clinicPortalEscape(date('g:i A', strtotime($appointment['appointment_date']))); ?></td><td><?php echo clinicPortalEscape($appointment['patient_name']); ?></td><td><?php echo clinicPortalEscape($appointment['dentist_name'] ?: 'Unassigned'); ?></td><td><span class="badge <?php echo clinicPortalEscape($appointment['status']); ?>"><?php echo clinicPortalEscape($appointment['status']); ?></span></td></tr>
@@ -79,13 +70,13 @@ clinicPortalStart($context, 'Assistant Dashboard', 'dashboard', $navigation);
 
 <div class="chart-grid">
     <section class="card">
-        <div class="week-nav"><h3>Appointments (Last 7 Days)</h3></div>
+        <div class="section-head"><div><h3>Appointments, last 7 days</h3></div></div>
         <div class="chart-container">
             <canvas id="appointmentTrendChart"></canvas>
         </div>
     </section>
     <section class="card">
-        <div class="week-nav"><h3>Appointment Status</h3></div>
+        <div class="section-head"><div><h3>Appointment status</h3></div></div>
         <div class="chart-container">
             <canvas id="appointmentStatusChart"></canvas>
         </div>

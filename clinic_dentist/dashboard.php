@@ -3,6 +3,10 @@ require_once '../clinic_portal/bootstrap.php';
 require_once '../clinic_portal/layout.php';
 
 $context = clinicPortalRequireRoles(['dentist']);
+if (clinicPortalHasBothRoles($context)) {
+    header('Location: ../clinic_admin/dashboard.php');
+    exit;
+}
 $todayStart = (new DateTimeImmutable('today'))->format('Y-m-d H:i:s');
 $tomorrowStart = (new DateTimeImmutable('tomorrow'))->format('Y-m-d H:i:s');
 $weekStart = (new DateTimeImmutable('monday this week'))->format('Y-m-d H:i:s');
@@ -87,7 +91,7 @@ clinicPortalStart($context, 'Dentist Dashboard', 'dashboard', clinicDentistNavig
 </section>
 
 <section class="card">
-    <div class="week-nav"><h3>Today's Schedule</h3><a class="button-link secondary" href="schedule.php"><i class="fas fa-calendar-alt"></i> Open schedule</a></div>
+    <div class="section-head"><div><h3>Today's schedule</h3><p>Appointments assigned to you today.</p></div><a class="button-link secondary" href="schedule.php"><i class="fas fa-calendar-check"></i> Open schedule</a></div>
     <?php if (!$appointments): ?>
         <p class="empty-state">No appointments are assigned to you today.</p>
     <?php else: ?>
@@ -108,7 +112,7 @@ clinicPortalStart($context, 'Dentist Dashboard', 'dashboard', clinicDentistNavig
 </section>
 
 <section class="card">
-    <div class="week-nav"><h3>Upcoming Appointments</h3><a class="button-link secondary" href="schedule.php"><i class="fas fa-calendar-alt"></i> My Schedule</a></div>
+    <div class="section-head"><div><h3>Upcoming appointments</h3></div><a class="button-link secondary" href="schedule.php">My Schedule</a></div>
     <?php if (!$upcomingAppointments): ?>
         <p class="empty-state">No upcoming appointments are assigned to you.</p>
     <?php else: ?>
@@ -128,9 +132,9 @@ clinicPortalStart($context, 'Dentist Dashboard', 'dashboard', clinicDentistNavig
     <?php endif; ?>
 </section>
 
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px; margin-bottom: 20px;">
+<div class="split-cards">
     <section class="card">
-        <div class="week-nav"><h3>Recent Dental Records</h3><a class="button-link secondary" href="records.php">View all</a></div>
+        <div class="section-head"><div><h3>Recent dental records</h3></div><a class="button-link secondary" href="records.php">View all</a></div>
         <?php if (!$recentRecords): ?>
             <p class="empty-state">You have not saved dental records yet.</p>
         <?php else: ?>
@@ -149,7 +153,7 @@ clinicPortalStart($context, 'Dentist Dashboard', 'dashboard', clinicDentistNavig
         <?php endif; ?>
     </section>
     <section class="card">
-        <div class="week-nav"><h3>Treatment Plans</h3><a class="button-link secondary" href="treatments.php">View all</a></div>
+        <div class="section-head"><div><h3>Treatment plans</h3></div><a class="button-link secondary" href="treatments.php">View all</a></div>
         <?php if (!$recentTreatments): ?>
             <p class="empty-state">No treatment plans are assigned to you yet.</p>
         <?php else: ?>
@@ -170,36 +174,25 @@ clinicPortalStart($context, 'Dentist Dashboard', 'dashboard', clinicDentistNavig
 </div>
 
 <section class="card">
-    <h3>Quick Actions</h3>
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
-        <a href="schedule.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-calendar-alt" style="font-size: 24px;"></i>
-            <span>My Schedule</span>
-        </a>
-        <a href="patients.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-user-injured" style="font-size: 24px;"></i>
-            <span>Patients</span>
-        </a>
-        <a href="records.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-notes-medical" style="font-size: 24px;"></i>
-            <span>Dental Records</span>
-        </a>
-        <a href="treatments.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-tooth" style="font-size: 24px;"></i>
-            <span>Treatment Plans</span>
-        </a>
+    <div class="section-head"><div><h3>Quick actions</h3></div></div>
+    <div class="quick-grid">
+        <a href="schedule.php" class="button"><i class="fas fa-calendar-check"></i><span>My Schedule</span></a>
+        <a href="patients.php" class="button"><i class="fas fa-user-injured"></i><span>Patients</span></a>
+        <a href="records.php" class="button"><i class="fas fa-notes-medical"></i><span>Dental Records</span></a>
+        <a href="treatments.php" class="button"><i class="fas fa-tooth"></i><span>Treatment Plans</span></a>
+        <a href="../clinic_portal/manage_clinic.php" class="button"><i class="fas fa-hospital"></i><span>Clinic &amp; services</span></a>
     </div>
 </section>
 
 <div class="chart-grid">
     <section class="card">
-        <div class="week-nav"><h3>My Appointments (Last 7 Days)</h3></div>
+        <div class="section-head"><div><h3>Appointments, last 7 days</h3></div></div>
         <div class="chart-container">
             <canvas id="appointmentTrendChart"></canvas>
         </div>
     </section>
     <section class="card">
-        <div class="week-nav"><h3>Appointment Status</h3></div>
+        <div class="section-head"><div><h3>Appointment status</h3></div></div>
         <div class="chart-container">
             <canvas id="appointmentStatusChart"></canvas>
         </div>

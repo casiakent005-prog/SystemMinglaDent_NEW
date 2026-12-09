@@ -1,0 +1,135 @@
+body.dentist-portal {
+    background: #eef3f8;
+}
+
+body.dentist-portal .main-content {
+    padding: 24px 28px 36px;
+}
+
+body.dentist-portal .top-bar,
+body.dentist-portal .card,
+body.dentist-portal .stat-card {
+    border: 1px solid #e6edf5;
+    box-shadow: none;
+}
+
+body.dentist-portal .top-bar,
+body.dentist-portal .card,
+body.dentist-portal .stat-card {
+    border-radius: 12px;
+}
+
+body.dentist-portal .card {
+    padding: 20px 22px;
+}
+
+body.dentist-portal .section-head,
+body.dentist-portal .week-nav {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+body.dentist-portal .section-head h3,
+body.dentist-portal .week-nav h3,
+body.dentist-portal .card > h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+body.dentist-portal .section-head p {
+    margin: 4px 0 0;
+    color: #7f8c8d;
+    font-size: 13px;
+}
+
+body.dentist-portal .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+body.dentist-portal .filter-bar .form-field {
+    flex: 1 1 220px;
+    min-width: 0;
+}
+
+body.dentist-portal .table-wrap {
+    border: 1px solid #e6edf5;
+    border-radius: 10px;
+}
+
+body.dentist-portal .table-wrap th,
+body.dentist-portal .table-wrap td {
+    vertical-align: middle;
+}
+
+body.dentist-portal .table-wrap th {
+    letter-spacing: .04em;
+    white-space: nowrap;
+}
+
+body.dentist-portal .row-actions .button,
+body.dentist-portal .row-actions .button-link {
+    min-height: 32px;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
+body.dentist-portal .split-cards,
+body.dentist-portal .quick-grid {
+    display: grid;
+    gap: 18px;
+    margin-bottom: 20px;
+}
+
+body.dentist-portal .split-cards {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+}
+
+body.dentist-portal .split-cards > .card {
+    margin-bottom: 0;
+}
+
+body.dentist-portal .quick-grid {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+body.dentist-portal .quick-grid a {
+    min-height: 88px;
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+}
+
+body.dentist-portal .quick-grid i {
+    font-size: 20px;
+}
+
+body.dentist-portal .chart-grid {
+    grid-template-columns: minmax(0, 1.3fr) minmax(240px, .7fr);
+}
+
+body.dentist-portal .badge.scheduled,
+body.dentist-portal .badge.confirmed,
+body.dentist-portal .badge.planned {
+    background: #e8eef9;
+    color: #34508a;
+}
+
+@media (max-width: 900px) {
+    body.dentist-portal .chart-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 720px) {
+    body.dentist-portal .main-content {
+        padding: 16px 12px 28px;
+    }
+}

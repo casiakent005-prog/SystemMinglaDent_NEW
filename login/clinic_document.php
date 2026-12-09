@@ -11,9 +11,10 @@ $document = $stmt->fetch();
 if (!$document) { http_response_code(404); exit('Document not found.'); }
 $path = clinicDocumentDirectory() . '/' . basename($document['storage_name']);
 if (!is_file($path)) { http_response_code(404); exit('Document file not found.'); }
+$inline = ($_GET['inline'] ?? '') === '1' && in_array($document['mime_type'], ['application/pdf', 'image/jpeg', 'image/png'], true);
 header('Content-Type: ' . $document['mime_type']);
 header('Content-Length: ' . filesize($path));
-header('Content-Disposition: attachment; filename="' . rawurlencode($document['original_name']) . '"');
+header('Content-Disposition: ' . ($inline ? 'inline' : 'attachment') . '; filename="' . rawurlencode($document['original_name']) . '"');
 header('X-Content-Type-Options: nosniff');
 header("Content-Security-Policy: default-src 'none'; sandbox");
 header('Cache-Control: private, no-store');

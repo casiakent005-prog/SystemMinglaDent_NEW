@@ -29,15 +29,7 @@ $formatValue = static function ($value) {
         : 'Not provided';
 };
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'appointments', 'label' => 'Appointments', 'href' => 'appointments.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'payments', 'label' => 'Payments', 'href' => 'payments.php', 'icon' => 'fa-cash-register'],
-    ['key' => 'messages', 'label' => 'Messages', 'href' => 'messages.php', 'icon' => 'fa-envelope'],
-    ['key' => 'activity', 'label' => 'Activity log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],
-    ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
-];
+$navigation = clinicAssistantNavigation();
 
 clinicPortalStart($context, 'My Profile', 'profile', $navigation);
 ?>
@@ -46,7 +38,7 @@ clinicPortalStart($context, 'My Profile', 'profile', $navigation);
         <div class="profile-avatar"><?php echo $initial; ?></div>
         <div class="profile-info">
             <h2><?php echo $formatValue($user['name']); ?></h2>
-            <p><?php echo ucfirst($formatValue($user['role'])); ?> account | <?php echo $formatValue($user['email']); ?></p>
+            <p>Clinic Assistant | <?php echo $formatValue($user['email']); ?></p>
         </div>
     </div>
 
@@ -57,7 +49,7 @@ clinicPortalStart($context, 'My Profile', 'profile', $navigation);
                 <div class="info-item"><dt>Account ID</dt><dd><?php echo $formatValue($user['id']); ?></dd></div>
                 <div class="info-item"><dt>Full name</dt><dd><?php echo $formatValue($user['name']); ?></dd></div>
                 <div class="info-item"><dt>Email address</dt><dd><?php echo $formatValue($user['email']); ?></dd></div>
-                <div class="info-item"><dt>Access role</dt><dd><?php echo ucfirst($formatValue($user['role'])); ?></dd></div>
+                <div class="info-item"><dt>Access role</dt><dd>Clinic Assistant</dd></div>
                 <div class="info-item"><dt>Account status</dt><dd><span class="badge <?php echo htmlspecialchars($user['status'], ENT_QUOTES, 'UTF-8'); ?>"><?php echo $formatValue($user['status']); ?></span></dd></div>
                 <div class="info-item"><dt>Member since</dt><dd><?php echo $formatValue($user['created_at']); ?></dd></div>
                 <div class="info-item"><dt>Last account update</dt><dd><?php echo $formatValue($user['updated_at']); ?></dd></div>
@@ -80,7 +72,7 @@ clinicPortalStart($context, 'My Profile', 'profile', $navigation);
                 <div class="info-item"><dt>Clinic last updated</dt><dd><?php echo $formatValue($clinic['updated_at']); ?></dd></div>
             </dl>
             <?php else: ?>
-            <p class="empty-state">Walay clinic nga naka-link niining account. Kung clinic staff ka, ipa-link ang account sa sakto nga clinic record aron makita dinhi ang clinic details.</p>
+            <p class="empty-state">This account is not linked to a clinic. Ask a clinic administrator to assign it before clinic details can appear here.</p>
             <?php endif; ?>
         </section>
     </div>

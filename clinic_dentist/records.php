@@ -150,7 +150,7 @@ if ($selectedPatientId > 0) {
 clinicPortalStart($context, 'Dental Records', 'records', clinicDentistNavigation());
 ?>
 <section class="card">
-    <h3>Select patient</h3>
+    <div class="section-head"><div><h3>Select patient</h3></div></div>
     <form method="get" class="actions">
         <select name="patient_id" required aria-label="Patient" style="min-width: 240px; min-height: 40px; padding: 8px; border: 1px solid #d8dee6; border-radius: 6px;">
             <option value="">Choose a patient</option>
@@ -171,7 +171,7 @@ clinicPortalStart($context, 'Dental Records', 'records', clinicDentistNavigation
 </section>
 
 <section class="card">
-    <h3>Add dental record</h3>
+    <div class="section-head"><div><h3>Add dental record</h3></div></div>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
         <input type="hidden" name="action" value="save_record">
@@ -187,7 +187,7 @@ clinicPortalStart($context, 'Dental Records', 'records', clinicDentistNavigation
 </section>
 
 <section class="card">
-    <h3>Upload X-ray or attachment</h3>
+    <div class="section-head"><div><h3>Upload X-ray or attachment</h3></div></div>
     <form method="post" enctype="multipart/form-data" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
         <input type="hidden" name="action" value="upload_document">
@@ -200,7 +200,7 @@ clinicPortalStart($context, 'Dental Records', 'records', clinicDentistNavigation
 </section>
 
 <section class="card">
-    <h3>Dental history</h3>
+    <div class="section-head"><div><h3>Dental history</h3></div></div>
     <?php if (!$records): ?>
         <p class="empty-state">No dental records have been saved for this patient.</p>
     <?php else: ?>
@@ -222,7 +222,7 @@ clinicPortalStart($context, 'Dental Records', 'records', clinicDentistNavigation
     <?php endif; ?>
 </section>
 <section class="card">
-    <div class="week-nav"><h3>Treatment history and plan</h3><a class="button-link secondary" href="treatments.php?patient_id=<?php echo (int) $patient['patient_id']; ?>">Manage treatments</a></div>
+    <div class="section-head"><div><h3>Treatment history and plan</h3></div><a class="button-link secondary" href="treatments.php?patient_id=<?php echo (int) $patient['patient_id']; ?>">Manage treatments</a></div>
     <?php if (!$treatments): ?><p class="empty-state">No procedures are recorded for this patient yet.</p><?php else: ?><div class="table-wrap"><table><thead><tr><th>Date</th><th>Tooth</th><th>Procedure</th><th>Status</th><th>Notes</th></tr></thead><tbody><?php foreach ($treatments as $treatment): ?><tr><td><?php echo clinicPortalEscape($treatment['treatment_date']); ?></td><td><?php echo clinicPortalEscape($treatment['tooth_number'] ?: 'General'); ?></td><td><?php echo clinicPortalEscape($treatment['procedure_name']); ?></td><td><?php echo clinicPortalEscape($treatment['status']); ?></td><td><?php echo clinicPortalEscape($treatment['notes']); ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?>
 </section>
 <?php elseif ($selectedPatientId > 0): ?>

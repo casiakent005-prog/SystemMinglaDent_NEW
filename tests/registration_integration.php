@@ -55,6 +55,13 @@ class Client {
         return $this->submit($path, ['email' => $email, 'password' => $password] + ($remember ? ['remember' => '1'] : []));
     }
 }
+function clinicFiles(string $fixture, bool $dentist): array {
+    $fields = [];
+    foreach (['government_id', 'business_permit'] as $key) {
+        $fields['document_' . $key] = new CURLFile($fixture, 'application/pdf', $key . '.pdf');
+    }
+    return $fields;
+}
 function data(string $type, string $key): array {
     global $prefix;
     return ['registration_type' => $type, 'first_name' => 'Test', 'middle_name' => '', 'last_name' => ucfirst($key),
@@ -109,18 +116,18 @@ try {
     check($response['status'] !== 200, 'Patient cannot approve clinics with forged role requests');
 
     $clinicData = data('clinic', 'owner');
-    foreach ([[], ['document_authorization' => new CURLFile(__FILE__, 'application/pdf', 'fake.pdf')],
-        ['document_authorization' => new CURLFile($fixture, 'application/pdf', 'payload.php')]] as $badUpload) {
+    foreach ([[], ['document_government_id' => new CURLFile(__FILE__, 'application/pdf', 'fake.pdf')],
+        ['document_government_id' => new CURLFile($fixture, 'application/pdf', 'payload.php')]] as $badUpload) {
         $response = $anonymous->submit('login/register_new.php', $clinicData + $badUpload);
         check($response['location'] === '' && countRows('auth_users') === $count, 'Missing or invalid supporting document rejected');
     }
     $large = tempnam(sys_get_temp_dir(), 'md-large-'); $files[] = $large;
     file_put_contents($large, "%PDF-1.4\n" . str_repeat('x', 5 * 1024 * 1024));
-    $response = $anonymous->submit('login/register_new.php', $clinicData + ['document_authorization' => new CURLFile($large, 'application/pdf', 'large.pdf')]);
+    $response = $anonymous->submit('login/register_new.php', $clinicData + ['document_government_id' => new CURLFile($large, 'application/pdf', 'large.pdf')]);
     check(str_contains($response['body'], 'at most 5 MB') && countRows('auth_users') === $count, 'Oversized supporting document rejected');
     $response = $anonymous->submit('login/register_new.php', array_replace($clinicData, ['service_area' => 'Unsupported']) + ['document_authorization' => $upload]);
     check($response['location'] === '' && countRows('auth_users') === $count, 'Unsupported clinic service area rejected');
-    $response = $owner->submit('login/register_new.php', $clinicData + ['document_authorization' => $upload, 'role' => 'admin', 'status' => 'approved', 'owner_user_id' => $patientRow['id']]);
+    $response = $owner->submit('login/register_new.php', $clinicData + clinicFiles($fixture, true) + ['role' => 'admin', 'status' => 'approved', 'owner_user_id' => $patientRow['id']]);
     check($response['location'] === 'clinic_status.php', 'Clinic registration redirects to Pending Approval');
     $ownerRow = row('SELECT * FROM auth_users WHERE email = ?', [$clinicData['email']]);
     $clinicRow = row('SELECT * FROM clinics WHERE owner_user_id = ?', [$ownerRow['id']]);
@@ -129,10 +136,10 @@ try {
     check($membership['role'] === 'clinic_admin' && (int) $membership['is_dentist'] === 1 && $membership['clinic_id'] === $clinicRow['clinic_id'] && $ownerRow['clinic_id'] === $clinicRow['clinic_id'], 'Owner, dentist capability, and clinic membership share one account');
     check($clinicRow['description'] === $clinicData['description'] && $clinicRow['services_offered'] === $clinicData['services_offered'], 'Clinic description and offered services persist');
     $document = row('SELECT * FROM clinic_application_documents WHERE clinic_id = ?', [$clinicRow['clinic_id']]);
-    check($document && $document['uploaded_by'] === $ownerRow['id'] && $document['storage_name'] !== 'authorization.pdf', 'Document metadata saved with randomized storage name');
+    check($document && $document['uploaded_by'] === $ownerRow['id'] && $document['storage_name'] !== 'government_id.pdf', 'Document metadata saved with randomized storage name');
     check($owner->request('login/clinic_document.php?id=' . $document['document_id'])['body'] === file_get_contents($fixture), 'Submitting owner can download their document');
     check($anonymous->request('login/clinic_document.php?id=' . $document['document_id'])['status'] === 403 && $patient->request('login/clinic_document.php?id=' . $document['document_id'])['status'] === 403, 'Anonymous users and patients cannot read clinic documents');
-    check(str_contains($owner->request('login/clinic_status.php')['body'], 'Pending Approval'), 'Pending Approval notice renders');
+    check(str_contains($owner->request('login/clinic_status.php')['body'], 'Pending Review'), 'Pending Review notice renders');
     check(!str_contains($anonymous->request('locations.php')['body'], $clinicData['clinic_name']), 'Pending clinic excluded from public marketplace');
     $protected = [];
     foreach (['clinic_admin', 'clinic_dentist', 'clinic_assistant'] as $directory) {
@@ -151,7 +158,7 @@ try {
     $response = $admin->login('registration-admin@example.test');
     check($response['location'] === '../system_admin/dashboard.php' && $admin->request('system_admin/dashboard.php')['status'] === 200, 'Existing System Admin login and dashboard work');
     $reviewPage = $admin->request('system_admin/clinics.php');
-    check(str_contains($reviewPage['body'], $clinicData['description']) && str_contains($reviewPage['body'], $clinicData['email']) && str_contains($reviewPage['body'], 'authorization.pdf'), 'System Admin sees clinic, owner, and document details');
+    check(str_contains($reviewPage['body'], $clinicData['description']) && str_contains($reviewPage['body'], $clinicData['email']) && str_contains($reviewPage['body'], 'government_id.pdf'), 'System Admin sees clinic, owner, and document details');
     check($admin->request('login/clinic_document.php?id=' . $document['document_id'])['body'] === file_get_contents($fixture), 'System Admin can securely download supporting documents');
     $response = $admin->request('system_admin/clinics.php', ['action' => 'approve_clinic', 'clinic_id' => $clinicRow['clinic_id']]);
     check($response['status'] === 419 && row('SELECT status FROM clinics WHERE clinic_id = ?', [$clinicRow['clinic_id']])['status'] === 'pending', 'Approval requires CSRF');
@@ -171,7 +178,7 @@ try {
     check($legacy->login($legacyData['email'], $legacyData['password'], 'login/login.php')['location'] === '../patients/dashboard.php', 'Legacy login URL authenticates existing patient accounts');
 
     $secondData = data('clinic', 'other'); $secondData['practicing_dentist'] = '0';
-    check($secondOwner->submit('login/register_new.php', $secondData + ['document_authorization' => $upload])['location'] === 'clinic_status.php', 'Second clinic registration succeeds');
+    check($secondOwner->submit('login/register_new.php', $secondData + clinicFiles($fixture, false))['location'] === 'clinic_status.php', 'Second clinic registration succeeds');
     $otherOwner = row('SELECT * FROM auth_users WHERE email = ?', [$secondData['email']]);
     $otherClinic = row('SELECT * FROM clinics WHERE owner_user_id = ?', [$otherOwner['id']]);
     check($secondOwner->request('login/clinic_document.php?id=' . $document['document_id'])['status'] === 404, 'Another clinic owner cannot read private application documents');
@@ -277,7 +284,9 @@ try {
     $beforeFiles = glob($storage . '/*') ?: [];
     $pdo->exec("CREATE TRIGGER registration_test_document_failure BEFORE INSERT ON clinic_application_documents FOR EACH ROW BEGIN IF NEW.original_name = 'rollback-fixture.pdf' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Synthetic test failure'; END IF; END");
     try {
-        $response = $anonymous->submit('login/register_new.php', data('clinic', 'rollback') + ['document_authorization' => new CURLFile($fixture, 'application/pdf', 'rollback-fixture.pdf')]);
+        $rollbackFiles = clinicFiles($fixture, true);
+        $rollbackFiles['document_business_permit'] = new CURLFile($fixture, 'application/pdf', 'rollback-fixture.pdf');
+        $response = $anonymous->submit('login/register_new.php', data('clinic', 'rollback') + $rollbackFiles);
         check($response['location'] === '' && countRows('auth_users') === $beforeAccounts && countRows('clinics') === $beforeClinics && count(glob($storage . '/*') ?: []) === count($beforeFiles), 'Database failure rolls back account, clinic, membership, and uploaded file');
     } finally { $pdo->exec('DROP TRIGGER registration_test_document_failure'); }
 

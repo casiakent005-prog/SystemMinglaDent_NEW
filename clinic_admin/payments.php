@@ -114,30 +114,15 @@ clinicAdminStart($context, 'Payments', 'payments');
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo htmlspecialchars($message, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
 
-<section class="card">
-    <h3>Revenue Summary</h3>
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px;">
-        <div style="background: #f0f4ff; padding: 20px; border-radius: 8px; border: 2px solid #6784c8;">
-            <h4 style="color: #6784c8; margin: 0 0 10px 0;">Total Revenue</h4>
-            <p style="font-size: 24px; font-weight: 700; color: #6784c8; margin: 0;">₱<?php echo number_format((float) $summary['total_revenue'], 2); ?></p>
-        </div>
-        <div style="background: #f0f4ff; padding: 20px; border-radius: 8px; border: 2px solid #6784c8;">
-            <h4 style="color: #6784c8; margin: 0 0 10px 0;">Today's Collections</h4>
-            <p style="font-size: 24px; font-weight: 700; color: #6784c8; margin: 0;">₱<?php echo number_format((float) $summary['today_collections'], 2); ?></p>
-        </div>
-        <div style="background: #f0f4ff; padding: 20px; border-radius: 8px; border: 2px solid #6784c8;">
-            <h4 style="color: #6784c8; margin: 0 0 10px 0;">Paid Transactions</h4>
-            <p style="font-size: 24px; font-weight: 700; color: #6784c8; margin: 0;"><?php echo (int) $summary['paid_transactions']; ?></p>
-        </div>
-        <div style="background: #fff3cd; padding: 20px; border-radius: 8px; border: 2px solid #ffc107;">
-            <h4 style="color: #856404; margin: 0 0 10px 0;">Outstanding Balances</h4>
-            <p style="font-size: 24px; font-weight: 700; color: #856404; margin: 0;">₱<?php echo number_format((float) $outstanding['outstanding'], 2); ?></p>
-        </div>
-    </div>
+<section class="content-grid">
+    <div class="stat-card"><div><strong>₱<?php echo number_format((float) $summary['total_revenue'], 2); ?></strong><span>Paid revenue</span></div><i class="fas fa-coins"></i></div>
+    <div class="stat-card"><div><strong>₱<?php echo number_format((float) $summary['today_collections'], 2); ?></strong><span>Today's collections</span></div><i class="fas fa-money-bill-wave"></i></div>
+    <div class="stat-card"><div><strong><?php echo (int) $summary['paid_transactions']; ?></strong><span>Paid transactions</span></div><i class="fas fa-receipt"></i></div>
+    <div class="stat-card"><div><strong>₱<?php echo number_format((float) $outstanding['outstanding'], 2); ?></strong><span>Outstanding balances</span></div><i class="fas fa-file-invoice-dollar"></i></div>
 </section>
 
 <section class="card">
-    <h3>Record Payment</h3>
+    <div class="section-head"><div><h3>Record payment</h3><p>Totals above include payments marked paid. Pending and failed payments are listed but not added to revenue.</p></div></div>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="action" value="record_payment">
@@ -152,7 +137,7 @@ clinicAdminStart($context, 'Payments', 'payments');
 </section>
 
 <section class="card">
-    <h3>Payments History</h3>
+    <div class="section-head"><div><h3>Payment history</h3></div></div>
     <form method="get" class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px;">
         <div class="form-field"><label for="date_from">From date</label><input id="date_from" name="date_from" type="date" value="<?php echo htmlspecialchars($dateFrom, ENT_QUOTES, 'UTF-8'); ?>"></div>
         <div class="form-field"><label for="date_to">To date</label><input id="date_to" name="date_to" type="date" value="<?php echo htmlspecialchars($dateTo, ENT_QUOTES, 'UTF-8'); ?>"></div>

@@ -36,6 +36,21 @@ $totalDentists = $pdo->prepare("SELECT COUNT(*) FROM clinic_staff WHERE clinic_i
 $totalDentists->execute([$clinicId]);
 $totalDentists = $totalDentists->fetchColumn();
 
+$totalServices = $pdo->prepare("SELECT COUNT(*) FROM services WHERE clinic_id = ? AND status = 'active'");
+$totalServices->execute([$clinicId]);
+$totalServices = (int) $totalServices->fetchColumn();
+
+$totalStaff = $pdo->prepare("SELECT COUNT(*) FROM clinic_staff cs INNER JOIN auth_users au ON au.id = cs.user_id WHERE cs.clinic_id = ? AND au.status = 'active'");
+$totalStaff->execute([$clinicId]);
+$totalStaff = (int) $totalStaff->fetchColumn();
+
+$statusRows = $pdo->prepare("SELECT status, COUNT(*) AS total FROM appointments WHERE clinic_id = ? GROUP BY status");
+$statusRows->execute([$clinicId]);
+$statusOverview = [];
+foreach ($statusRows->fetchAll() as $statusRow) {
+    $statusOverview[$statusRow['status']] = (int) $statusRow['total'];
+}
+
 // Today's Collections (verified paid payments)
 $todayCollections = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM clinic_payments WHERE clinic_id = ? AND payment_status = 'paid' AND DATE(paid_at) = ?");
 $todayCollections->execute([$clinicId, $today]);
@@ -121,41 +136,20 @@ $recentPayments = $recentPayments->fetchAll();
 clinicAdminStart($context, 'Dashboard', 'dashboard');
 ?>
 
-<?php if ($clinic): ?>
-<section class="card" style="background: linear-gradient(135deg, #6784c8, #5a6fa8); color: white; padding: 25px; margin-bottom: 20px;">
-    <h2 style="margin: 0 0 10px;"><i class="fas fa-hospital"></i> <?php echo clinicPortalEscape($clinic['clinic_name']); ?></h2>
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
-        <div>
-            <label style="display: block; font-size: 12px; opacity: 0.9; margin-bottom: 5px;">Status</label>
-            <p style="margin: 0; font-size: 15px; font-weight: 600;"><span class="badge <?php echo clinicPortalEscape($clinic['status']); ?>"><?php echo ucfirst(clinicPortalEscape($clinic['status'])); ?></span></p>
-        </div>
-        <div>
-            <label style="display: block; font-size: 12px; opacity: 0.9; margin-bottom: 5px;">Contact</label>
-            <p style="margin: 0; font-size: 15px; font-weight: 600;"><?php echo clinicPortalEscape($clinic['contact_number']); ?></p>
-        </div>
-        <div>
-            <label style="display: block; font-size: 12px; opacity: 0.9; margin-bottom: 5px;">Email</label>
-            <p style="margin: 0; font-size: 15px; font-weight: 600;"><?php echo clinicPortalEscape($clinic['email']); ?></p>
-        </div>
-    </div>
-</section>
-<?php endif; ?>
-
-<!-- Summary Cards -->
 <section class="content-grid">
-    <div class="stat-card"><div><strong><?php echo $totalAppointments; ?></strong><span>Total Appointments</span></div><i class="fas fa-calendar-check"></i></div>
-    <div class="stat-card"><div><strong><?php echo $todayAppointments; ?></strong><span>Today's Appointments</span></div><i class="fas fa-calendar-day"></i></div>
-    <div class="stat-card"><div><strong><?php echo $totalPatients; ?></strong><span>Total Patients</span></div><i class="fas fa-user"></i></div>
-    <div class="stat-card"><div><strong><?php echo $pendingAppointments; ?></strong><span>Pending Appointments</span></div><i class="fas fa-clock"></i></div>
-    <div class="stat-card"><div><strong><?php echo $totalDentists; ?></strong><span>Total Active Dentists</span></div><i class="fas fa-user-md"></i></div>
-    <div class="stat-card"><div><strong>₱<?php echo number_format($todayCollections, 2); ?></strong><span>Today's Collections</span></div><i class="fas fa-money-bill-wave"></i></div>
-    <div class="stat-card"><div><strong>₱<?php echo number_format($monthRevenue, 2); ?></strong><span>Revenue This Month</span></div><i class="fas fa-chart-line"></i></div>
-    <div class="stat-card"><div><strong>₱<?php echo number_format($unpaidBalances, 2); ?></strong><span>Unpaid Balances</span></div><i class="fas fa-file-invoice-dollar"></i></div>
+    <div class="stat-card"><div><strong><?php echo (int) $totalPatients; ?></strong><span>Total Patients</span></div><i class="fas fa-user"></i></div>
+    <div class="stat-card"><div><strong><?php echo (int) $totalAppointments; ?></strong><span>Total Appointments</span></div><i class="fas fa-calendar-check"></i></div>
+    <div class="stat-card"><div><strong><?php echo (int) $todayAppointments; ?></strong><span>Today's Appointments</span></div><i class="fas fa-calendar-day"></i></div>
+    <div class="stat-card"><div><strong><?php echo (int) $pendingAppointments; ?></strong><span>Pending Requests</span></div><i class="fas fa-clock"></i></div>
+    <div class="stat-card"><div><strong><?php echo (int) $totalServices; ?></strong><span>Active Services</span></div><i class="fas fa-tooth"></i></div>
+    <div class="stat-card"><div><strong><?php echo (int) $totalStaff; ?></strong><span>Active Staff</span></div><i class="fas fa-users"></i></div>
+    <div class="stat-card"><div><strong>₱<?php echo number_format((float) $todayCollections, 2); ?></strong><span>Today's Collections</span></div><i class="fas fa-money-bill-wave"></i></div>
+    <div class="stat-card"><div><strong>₱<?php echo number_format((float) $unpaidBalances, 2); ?></strong><span>Outstanding Balances</span></div><i class="fas fa-file-invoice-dollar"></i></div>
 </section>
 
 <!-- Upcoming Appointments -->
 <section class="card">
-    <div class="week-nav"><h3>Upcoming Appointments</h3><a class="button-link secondary" href="appointments.php">View All</a></div>
+    <div class="section-head"><div><h3>Upcoming appointments</h3><p>Next visits assigned to this clinic.</p></div><a class="button-link secondary" href="appointments.php">View all</a></div>
     <?php if (!$upcomingAppointments): ?><p class="empty-state">No upcoming appointments.</p><?php else: ?>
     <div class="table-wrap">
         <table>
@@ -186,10 +180,10 @@ clinicAdminStart($context, 'Dashboard', 'dashboard');
     <?php endif; ?>
 </section>
 
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 20px; margin-bottom: 20px;">
+<div class="split-cards">
     <!-- Recent Patient Registrations -->
     <section class="card">
-        <div class="week-nav"><h3>Recent Patient Registrations</h3><a class="button-link secondary" href="patients.php">View All</a></div>
+        <div class="section-head"><div><h3>Recent patients</h3></div><a class="button-link secondary" href="patients.php">View all</a></div>
         <?php if (!$recentPatients): ?><p class="empty-state">No recent patient registrations.</p><?php else: ?>
         <div class="table-wrap">
             <table>
@@ -216,7 +210,15 @@ clinicAdminStart($context, 'Dashboard', 'dashboard');
 
     <!-- Dentist Availability -->
     <section class="card">
-        <div class="week-nav"><h3>Dentist Availability</h3><a class="button-link secondary" href="schedules.php">Manage Schedules</a></div>
+        <div class="section-head"><div><h3>Appointment status</h3><p><?php echo (int) $totalDentists; ?> active dentists.</p></div><a class="button-link secondary" href="appointments.php">Appointments</a></div>
+        <div class="status-list">
+            <?php foreach (['scheduled' => 'Pending', 'confirmed' => 'Confirmed', 'completed' => 'Completed', 'cancelled' => 'Cancelled', 'no-show' => 'No-show'] as $statusKey => $statusLabel): ?>
+            <div><span><?php echo $statusLabel; ?></span><strong><?php echo (int) ($statusOverview[$statusKey] ?? 0); ?></strong></div>
+            <?php endforeach; ?>
+        </div>
+    </section>
+    <section class="card">
+        <div class="section-head"><div><h3>Active dentists</h3></div><a class="button-link secondary" href="schedules.php">Hours</a></div>
         <?php if (!$allDentists): ?><p class="empty-state">No dentists assigned to this clinic.</p><?php else: ?>
         <div class="table-wrap">
             <table>
@@ -242,7 +244,7 @@ clinicAdminStart($context, 'Dashboard', 'dashboard');
 
 <!-- Recent Clinic Activities -->
 <section class="card">
-    <div class="week-nav"><h3>Recent Clinic Activities</h3><a class="button-link secondary" href="activity.php">View Log</a></div>
+    <div class="section-head"><div><h3>Recent appointment activity</h3></div><a class="button-link secondary" href="activity.php">Activity log</a></div>
     <?php if (!$recentActivities): ?><p class="empty-state">No recent activities recorded.</p><?php else: ?>
     <div class="table-wrap">
         <table>
@@ -271,7 +273,7 @@ clinicAdminStart($context, 'Dashboard', 'dashboard');
 
 <!-- Recent Payments -->
 <section class="card">
-    <div class="week-nav"><h3>Recent Payments</h3><a class="button-link secondary" href="payments.php">View All Payments</a></div>
+    <div class="section-head"><div><h3>Recent paid collections</h3></div><a class="button-link secondary" href="payments.php">Payments</a></div>
     <?php if (!$recentPayments): ?><p class="empty-state">No recent payment transactions.</p><?php else: ?>
     <div class="table-wrap">
         <table>
@@ -304,36 +306,21 @@ clinicAdminStart($context, 'Dashboard', 'dashboard');
 
 <!-- Quick Actions -->
 <section class="card">
-    <h3>Quick Actions</h3>
-    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px;">
-        <a href="../clinic_portal/manage_clinic.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-hospital" style="font-size: 24px;"></i>
-            <span>My clinic & services</span>
-        </a>
-        <a href="appointments.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-calendar-check" style="font-size: 24px;"></i>
-            <span>View Appointments</span>
-        </a>
-        <a href="clinic_staff.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-user-plus" style="font-size: 24px;"></i>
-            <span>Add Staff</span>
-        </a>
-        <a href="services.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-tooth" style="font-size: 24px;"></i>
-            <span>Manage Services</span>
-        </a>
-        <a href="schedules.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-clock" style="font-size: 24px;"></i>
-            <span>Manage Schedules</span>
-        </a>
-        <a href="reports.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-chart-line" style="font-size: 24px;"></i>
-            <span>View Reports</span>
-        </a>
-        <a href="payments.php" class="button" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px;">
-            <i class="fas fa-credit-card" style="font-size: 24px;"></i>
-            <span>View Payments</span>
-        </a>
+    <div class="section-head"><div><h3>Quick actions</h3></div></div>
+    <div class="quick-grid">
+        <a class="button" href="clinic_profile.php"><i class="fas fa-hospital"></i><span>Clinic profile</span></a>
+        <a class="button" href="services.php"><i class="fas fa-tooth"></i><span>Services and fees</span></a>
+        <a class="button" href="clinic_staff.php"><i class="fas fa-users"></i><span>Staff</span></a>
+        <a class="button" href="schedules.php"><i class="fas fa-clock"></i><span>Operating hours</span></a>
+        <a class="button" href="appointments.php"><i class="fas fa-calendar-check"></i><span>Appointments</span></a>
+        <a class="button" href="policies.php"><i class="fas fa-clipboard-check"></i><span>Booking policy</span></a>
+        <a class="button" href="payments.php"><i class="fas fa-credit-card"></i><span>Payments</span></a>
+        <a class="button" href="reports.php"><i class="fas fa-chart-line"></i><span>Reports</span></a>
+        <?php if (!empty($context['is_dentist'])): ?>
+        <a class="button" href="../clinic_dentist/schedule.php"><i class="fas fa-calendar-day"></i><span>My schedule</span></a>
+        <a class="button" href="../clinic_dentist/records.php"><i class="fas fa-notes-medical"></i><span>Dental records</span></a>
+        <a class="button" href="../clinic_dentist/treatments.php"><i class="fas fa-tooth"></i><span>Treatment plans</span></a>
+        <?php endif; ?>
     </div>
 </section>
 

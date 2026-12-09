@@ -33,27 +33,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'regis
 
 $search = trim($_GET['q'] ?? '');
 $searchPattern = '%' . $search . '%';
-$stmt = $pdo->prepare("SELECT patient_id, name, email, phone, address, date_of_birth, created_at FROM patients WHERE clinic_id = ? AND (? = '' OR CAST(patient_id AS CHAR) = ? OR name LIKE ? OR email LIKE ? OR phone LIKE ?) ORDER BY created_at DESC");
+$stmt = $pdo->prepare("SELECT p.patient_id, p.name, p.email, p.phone, p.address, p.date_of_birth, p.created_at, (SELECT COUNT(*) FROM appointments a WHERE a.patient_id = p.patient_id AND a.clinic_id = p.clinic_id) AS appointment_count FROM patients p WHERE p.clinic_id = ? AND (? = '' OR CAST(p.patient_id AS CHAR) = ? OR p.name LIKE ? OR p.email LIKE ? OR p.phone LIKE ?) ORDER BY p.created_at DESC");
 $stmt->execute([$context['clinic_id'], $search, $search, $searchPattern, $searchPattern, $searchPattern]);
 $patients = $stmt->fetchAll();
 $csrfToken = clinicPortalCsrfToken();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'appointments', 'label' => 'Appointments', 'href' => 'appointments.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'payments', 'label' => 'Payments', 'href' => 'payments.php', 'icon' => 'fa-cash-register'],
-    ['key' => 'messages', 'label' => 'Messages', 'href' => 'messages.php', 'icon' => 'fa-envelope'],
-    ['key' => 'activity', 'label' => 'Activity log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],
-    ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
-];
+$navigation = clinicAssistantNavigation();
 
 clinicPortalStart($context, 'Patients', 'patients', $navigation);
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
 <section class="card">
-    <h3>Register patient</h3>
+    <div class="section-head"><div><h3>Register a patient</h3><p>This creates a patient record for this clinic only. It does not create a login.</p></div></div>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
         <input type="hidden" name="action" value="register_patient">
@@ -69,14 +61,18 @@ clinicPortalStart($context, 'Patients', 'patients', $navigation);
 </section>
 
 <section class="card">
-    <div class="week-nav"><h3>Clinic patients</h3><form method="get" class="actions"><input type="search" name="q" value="<?php echo clinicPortalEscape($search); ?>" placeholder="Name, ID, email, or phone" aria-label="Search patients"><button class="button secondary" type="submit"><i class="fas fa-search"></i> Search</button></form></div>
+    <div class="section-head"><div><h3>Clinic patients</h3><p><?php echo count($patients); ?> record<?php echo count($patients) === 1 ? '' : 's'; ?> for this clinic.</p></div></div>
+    <form method="get" class="filter-bar">
+        <div class="form-field"><label for="q">Search</label><input id="q" type="search" name="q" value="<?php echo clinicPortalEscape($search); ?>" placeholder="Name, ID, email, or phone"></div>
+        <div class="filter-actions"><button class="button" type="submit"><i class="fas fa-search"></i> Search</button><?php if ($search !== ''): ?><a class="button secondary" href="patients.php">Clear</a><?php endif; ?></div>
+    </form>
     <?php if (!$patients): ?>
         <p class="empty-state">No patients registered yet.</p>
     <?php else: ?>
-    <div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Date of birth</th><th>Registered</th></tr></thead>
+    <div class="table-wrap"><table class="admin-table">
+        <thead><tr><th>Name</th><th>Email</th><th>Phone</th><th>Date of birth</th><th>Appointments</th><th>Registered</th></tr></thead>
         <tbody><?php foreach ($patients as $patient): ?>
-            <tr><td><?php echo clinicPortalEscape($patient['name']); ?></td><td><?php echo clinicPortalEscape($patient['email']); ?></td><td><?php echo clinicPortalEscape($patient['phone']); ?></td><td><?php echo clinicPortalEscape($patient['date_of_birth'] ?: 'Not provided'); ?></td><td><?php echo clinicPortalEscape(date('M j, Y', strtotime($patient['created_at']))); ?></td></tr>
+            <tr><td><span class="clinic-name"><?php echo clinicPortalEscape($patient['name']); ?></span><span class="muted">ID <?php echo (int) $patient['patient_id']; ?></span></td><td><?php echo clinicPortalEscape($patient['email']); ?></td><td><?php echo clinicPortalEscape($patient['phone']); ?></td><td><?php echo clinicPortalEscape($patient['date_of_birth'] ?: 'Not provided'); ?></td><td><?php echo (int) $patient['appointment_count']; ?></td><td><?php echo clinicPortalEscape(date('M j, Y', strtotime($patient['created_at']))); ?></td></tr>
         <?php endforeach; ?></tbody>
     </table></div>
     <?php endif; ?>

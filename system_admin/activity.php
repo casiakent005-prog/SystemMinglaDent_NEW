@@ -39,19 +39,15 @@ systemAdminStart($admin, 'Activity Log', 'activity');
 ?>
 
 <section class="card">
-    <form method="get" class="actions">
+    <div class="section-head"><div><h3>Activity log</h3><p>Showing up to 200 records for the selected range.</p></div></div>
+    <form method="get" class="filter-bar">
         <div class="form-field"><label for="from">From</label><input id="from" name="from" type="date" value="<?php echo clinicPortalEscape($startDate->format('Y-m-d')); ?>" required></div>
         <div class="form-field"><label for="to">To</label><input id="to" name="to" type="date" value="<?php echo clinicPortalEscape($endDate->format('Y-m-d')); ?>" required></div>
-        <div class="form-field"><label for="action">Action Type</label><input id="action" name="action" placeholder="e.g., clinic_created, user_updated..." value="<?php echo clinicPortalEscape($actionFilter); ?>"></div>
-        <button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button>
-        <a class="button secondary" href="activity.php">Reset</a>
+        <div class="form-field"><label for="action">Action</label><input id="action" name="action" placeholder="clinic, user, rating..." value="<?php echo clinicPortalEscape($actionFilter); ?>"></div>
+        <div class="filter-actions"><button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button><a class="button secondary" href="activity.php">Reset</a></div>
     </form>
-</section>
-
-<section class="card">
-    <div class="week-nav"><h3>Platform Activities (up to 200)</h3></div>
     <?php if (!$activities): ?><p class="empty-state">No activities found matching your criteria.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Date/Time</th><th>User</th><th>Clinic</th><th>Action</th><th>Record Type</th><th>Record ID</th></tr></thead><tbody>
+    <div class="table-wrap"><table class="admin-table"><thead><tr><th>Date/Time</th><th>User</th><th>Clinic</th><th>Action</th><th>Record Type</th><th>Record ID</th></tr></thead><tbody>
     <?php foreach ($activities as $activity): ?>
         <tr>
             <td><?php echo clinicPortalEscape(date('M j, Y g:i A', strtotime($activity['created_at']))); ?></td>

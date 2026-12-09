@@ -52,3 +52,23 @@ function clinicAdminRequireCsrf(): void
         exit('Your session expired. Reload the page and try again.');
     }
 }
+
+function clinicAdminEnsureScheduleTables(PDO $pdo): void
+{
+    $pdo->exec("CREATE TABLE IF NOT EXISTS clinic_booking_policies (
+        clinic_id INT NOT NULL PRIMARY KEY,
+        slot_minutes SMALLINT NOT NULL DEFAULT 60,
+        day_start TIME NOT NULL DEFAULT '09:00:00',
+        day_end TIME NOT NULL DEFAULT '16:00:00',
+        max_per_slot INT NOT NULL DEFAULT 10,
+        cancel_notice_hours INT NOT NULL DEFAULT 0,
+        reschedule_notice_hours INT NOT NULL DEFAULT 0,
+        policy_text TEXT NULL
+    )");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS clinic_closures (
+        clinic_id INT NOT NULL,
+        closure_date DATE NOT NULL,
+        note VARCHAR(255) NULL,
+        PRIMARY KEY (clinic_id, closure_date)
+    )");
+}

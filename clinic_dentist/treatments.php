@@ -71,7 +71,7 @@ clinicPortalStart($context, 'Treatment Plans', 'treatments', clinicDentistNaviga
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 <section class="card">
-    <h3>Add planned or completed procedure</h3>
+    <div class="section-head"><div><h3>Add a procedure</h3><p>Planned and completed treatments for your patients.</p></div></div>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
         <input type="hidden" name="action" value="add_treatment">
@@ -86,7 +86,7 @@ clinicPortalStart($context, 'Treatment Plans', 'treatments', clinicDentistNaviga
 </section>
 
 <section class="card">
-    <h3>My treatment history</h3>
+    <div class="section-head"><div><h3>My treatment history</h3></div></div>
     <?php if (!$treatments): ?><p class="empty-state">No treatment plans or procedures recorded.</p><?php else: ?>
     <div class="table-wrap"><table><thead><tr><th>Date</th><th>Patient</th><th>Tooth</th><th>Procedure</th><th>Notes</th><th>Status</th></tr></thead><tbody><?php foreach ($treatments as $treatment): ?>
         <tr><td><?php echo clinicPortalEscape($treatment['treatment_date']); ?></td><td><?php echo clinicPortalEscape($treatment['patient_name']); ?></td><td><?php echo clinicPortalEscape($treatment['tooth_number'] ?: 'General'); ?></td><td><?php echo clinicPortalEscape($treatment['procedure_name']); ?></td><td><?php echo clinicPortalEscape($treatment['notes']); ?></td><td><form method="post" class="actions"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="update_status"><input type="hidden" name="treatment_id" value="<?php echo (int) $treatment['treatment_id']; ?>"><select name="status"><?php foreach (['planned', 'completed', 'cancelled'] as $status): ?><option value="<?php echo $status; ?>" <?php echo $treatment['status'] === $status ? 'selected' : ''; ?>><?php echo ucfirst($status); ?></option><?php endforeach; ?></select><button class="button secondary" type="submit">Save</button></form></td></tr>

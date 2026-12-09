@@ -135,7 +135,7 @@ systemAdminStart($admin, 'Users', 'users');
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
 <section class="card">
-    <h3>Create clinic staff account</h3>
+    <div class="section-head"><div><h3>Create clinic staff account</h3><p>Assign a new login to an existing clinic.</p></div></div>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
         <input type="hidden" name="action" value="create_clinic_staff">
@@ -149,20 +149,19 @@ systemAdminStart($admin, 'Users', 'users');
 </section>
 
 <section class="card">
-    <div class="week-nav"><h3>Platform accounts</h3></div>
-    <form method="get" class="actions">
+    <div class="section-head"><div><h3>Platform accounts</h3><p>Up to 250 accounts, newest first.</p></div></div>
+    <form method="get" class="filter-bar">
         <div class="form-field"><label for="search">Search</label><input id="search" name="search" placeholder="Name or email..." value="<?php echo clinicPortalEscape($search); ?>"></div>
         <div class="form-field"><label for="role">Role</label><select id="role" name="role"><option value="">All</option><option value="admin" <?php echo $roleFilter === 'admin' ? 'selected' : ''; ?>>System Admin</option><option value="clinic" <?php echo $roleFilter === 'clinic' ? 'selected' : ''; ?>>Clinic Staff</option><option value="patient" <?php echo $roleFilter === 'patient' ? 'selected' : ''; ?>>Patient</option></select></div>
         <div class="form-field"><label for="status">Status</label><select id="status" name="status"><option value="">All</option><option value="active" <?php echo $statusFilter === 'active' ? 'selected' : ''; ?>>Active</option><option value="inactive" <?php echo $statusFilter === 'inactive' ? 'selected' : ''; ?>>Inactive</option><option value="pending" <?php echo $statusFilter === 'pending' ? 'selected' : ''; ?>>Pending</option></select></div>
         <div class="form-field"><label for="clinic">Clinic</label><select id="clinic" name="clinic"><option value="">All</option><?php foreach ($clinics as $clinic): ?><option value="<?php echo (int) $clinic['clinic_id']; ?>" <?php echo $clinicFilter === (string) $clinic['clinic_id'] ? 'selected' : ''; ?>><?php echo clinicPortalEscape($clinic['clinic_name']); ?></option><?php endforeach; ?></select></div>
-        <button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button>
-        <?php if ($search !== '' || $roleFilter !== '' || $statusFilter !== '' || $clinicFilter !== ''): ?><a class="button secondary" href="users.php">Clear</a><?php endif; ?>
+        <div class="filter-actions"><button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button><?php if ($search !== '' || $roleFilter !== '' || $statusFilter !== '' || $clinicFilter !== ''): ?><a class="button secondary" href="users.php">Clear</a><?php endif; ?></div>
     </form>
     <?php if (!$users): ?>
         <p class="empty-state">No user accounts found matching your criteria.</p>
     <?php else: ?>
     <div class="table-wrap">
-        <table>
+        <table class="admin-table">
             <thead>
                 <tr>
                     <th>Account</th>
@@ -189,7 +188,7 @@ systemAdminStart($admin, 'Users', 'users');
             <td><?php echo clinicPortalEscape(date('M j, Y', strtotime($user['created_at']))); ?></td>
             <td>
                 <?php if ($user['role'] !== 'admin'): ?>
-                    <div class="actions">
+                    <div class="row-actions">
                         <details>
                             <summary style="cursor:pointer;">Edit</summary>
                             <form method="post" class="form-grid" style="min-width:280px;margin-top:8px;">

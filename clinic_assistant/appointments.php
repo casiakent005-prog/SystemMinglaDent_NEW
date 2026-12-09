@@ -85,10 +85,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $appointmentId = (int) ($_POST['appointment_id'] ?? 0);
         $status = $_POST['status'] ?? '';
 
-        if (!in_array($status, ['scheduled', 'completed', 'cancelled', 'no-show'], true)) {
+        if (!in_array($status, ['scheduled', 'confirmed', 'completed', 'cancelled', 'no-show'], true)) {
             $message = 'Choose a valid appointment status.';
             $messageType = 'error';
-        } elseif ($status === 'scheduled') {
+        } elseif (in_array($status, ['scheduled', 'confirmed'], true)) {
             $appointmentStmt = $pdo->prepare("SELECT staff_id FROM appointments WHERE appointment_id = ? AND clinic_id = ? LIMIT 1");
             $appointmentStmt->execute([$appointmentId, $context['clinic_id']]);
             $staffId = (int) $appointmentStmt->fetchColumn();
@@ -121,10 +121,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $message = 'That dentist already has an appointment during this time.';
                                 $messageType = 'error';
                             } else {
-                                $pdo->prepare("UPDATE appointments SET status = 'scheduled' WHERE appointment_id = ? AND clinic_id = ?")->execute([$appointmentId, $context['clinic_id']]);
+                                $pdo->prepare('UPDATE appointments SET status = ? WHERE appointment_id = ? AND clinic_id = ?')->execute([$status, $appointmentId, $context['clinic_id']]);
                                 clinicPortalAudit($pdo, (int) $context['user_id'], (int) $context['clinic_id'], 'assistant.appointment_status_updated', 'appointment', $appointmentId);
                                 $pdo->commit();
-                                $message = 'Appointment scheduled.';
+                                $message = $status === 'confirmed' ? 'Appointment confirmed.' : 'Appointment scheduled.';
                             }
                         }
                     } catch (Throwable $exception) {
@@ -187,27 +187,26 @@ $stmt = $pdo->prepare("SELECT DISTINCT s.service_id, s.service_name, s.duration 
 $stmt->execute([$context['clinic_id'], $context['clinic_id']]);
 $services = $stmt->fetchAll();
 
-$stmt = $pdo->prepare("SELECT a.appointment_id, a.patient_id, a.staff_id, a.service_id, a.appointment_date, a.status, a.notes, p.name AS patient_name, au.name AS dentist_name, s.service_name FROM appointments a INNER JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN clinic_staff cs ON cs.staff_id = a.staff_id LEFT JOIN auth_users au ON au.id = cs.user_id LEFT JOIN services s ON s.service_id = a.service_id WHERE a.clinic_id = ? ORDER BY (a.appointment_date >= NOW()) DESC, a.appointment_date ASC LIMIT 100");
-$stmt->execute([$context['clinic_id']]);
+$statusFilter = $_GET['status'] ?? '';
+$appointmentSql = "SELECT a.appointment_id, a.patient_id, a.staff_id, a.service_id, a.appointment_date, a.status, a.notes, p.name AS patient_name, au.name AS dentist_name, s.service_name FROM appointments a INNER JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN clinic_staff cs ON cs.staff_id = a.staff_id LEFT JOIN auth_users au ON au.id = cs.user_id LEFT JOIN services s ON s.service_id = a.service_id WHERE a.clinic_id = ?";
+$appointmentParams = [$context['clinic_id']];
+if (in_array($statusFilter, ['scheduled', 'confirmed', 'completed', 'cancelled', 'no-show'], true)) {
+    $appointmentSql .= ' AND a.status = ?';
+    $appointmentParams[] = $statusFilter;
+}
+$appointmentSql .= ' ORDER BY (a.appointment_date >= NOW()) DESC, a.appointment_date ASC LIMIT 100';
+$stmt = $pdo->prepare($appointmentSql);
+$stmt->execute($appointmentParams);
 $appointments = $stmt->fetchAll();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'appointments', 'label' => 'Appointments', 'href' => 'appointments.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'payments', 'label' => 'Payments', 'href' => 'payments.php', 'icon' => 'fa-cash-register'],
-    ['key' => 'messages', 'label' => 'Messages', 'href' => 'messages.php', 'icon' => 'fa-envelope'],
-    ['key' => 'activity', 'label' => 'Activity log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],
-    ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
-    ['key' => 'profile', 'label' => 'Profile', 'href' => 'profile.php', 'icon' => 'fa-id-card'],
-];
+$navigation = clinicAssistantNavigation();
 
 clinicPortalStart($context, 'Appointments', 'appointments', $navigation);
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
 <section class="card">
-    <h3>Schedule appointment</h3>
+    <div class="section-head"><div><h3>Schedule an appointment</h3><p>Books a visit for a patient already registered at this clinic.</p></div></div>
     <?php if (!$patients): ?><p class="empty-state">Register a patient before scheduling an appointment.</p><?php else: ?>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
@@ -223,10 +222,14 @@ clinicPortalStart($context, 'Appointments', 'appointments', $navigation);
 </section>
 
 <section class="card">
-    <h3>Clinic appointments</h3>
+    <div class="section-head"><div><h3>Clinic appointments</h3><p>Up to 100 visits. Changing a status saves only that appointment.</p></div></div>
+    <form method="get" class="filter-bar">
+        <div class="form-field"><label for="status-filter">Status</label><select id="status-filter" name="status"><option value="">All statuses</option><?php foreach (['scheduled', 'confirmed', 'completed', 'cancelled', 'no-show'] as $status): ?><option value="<?php echo clinicPortalEscape($status); ?>" <?php echo $statusFilter === $status ? 'selected' : ''; ?>><?php echo clinicPortalEscape(ucfirst($status)); ?></option><?php endforeach; ?></select></div>
+        <div class="filter-actions"><button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button><?php if ($statusFilter !== ''): ?><a class="button secondary" href="appointments.php">Clear</a><?php endif; ?></div>
+    </form>
     <?php if (!$appointments): ?><p class="empty-state">No appointments have been created yet.</p><?php else: ?>
-    <div class="table-wrap"><table>
-        <thead><tr><th>Date and time</th><th>Patient</th><th>Service</th><th>Dentist</th><th>Notes</th><th>Status</th></tr></thead>
+    <div class="table-wrap"><table class="admin-table">
+        <thead><tr><th>Date and time</th><th>Patient</th><th>Service</th><th>Dentist</th><th>Notes</th><th>Status</th><th>Update</th></tr></thead>
         <tbody><?php foreach ($appointments as $appointment): ?>
             <tr>
                 <td><?php echo clinicPortalEscape(date('M j, Y g:i A', strtotime($appointment['appointment_date']))); ?></td>
@@ -234,7 +237,8 @@ clinicPortalStart($context, 'Appointments', 'appointments', $navigation);
                 <td><?php echo clinicPortalEscape($appointment['service_name'] ?: 'Not selected'); ?></td>
                 <td><?php echo clinicPortalEscape($appointment['dentist_name'] ?: 'Unassigned'); ?></td>
                 <td><?php echo clinicPortalEscape($appointment['notes'] ?: ''); ?></td>
-                <td><form method="post" class="actions"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="update_status"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><select name="status" aria-label="Appointment status"><?php foreach (['scheduled', 'completed', 'cancelled', 'no-show'] as $status): ?><option value="<?php echo clinicPortalEscape($status); ?>" <?php echo $appointment['status'] === $status ? 'selected' : ''; ?>><?php echo clinicPortalEscape(ucfirst($status)); ?></option><?php endforeach; ?></select><button class="button secondary" type="submit">Save</button></form></td>
+                <td><span class="badge <?php echo clinicPortalEscape($appointment['status']); ?>"><?php echo clinicPortalEscape(ucfirst($appointment['status'])); ?></span></td>
+                <td><form method="post" class="actions"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="update_status"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><select name="status" aria-label="Appointment status"><?php foreach (['scheduled', 'confirmed', 'completed', 'cancelled', 'no-show'] as $status): ?><option value="<?php echo clinicPortalEscape($status); ?>" <?php echo $appointment['status'] === $status ? 'selected' : ''; ?>><?php echo clinicPortalEscape(ucfirst($status)); ?></option><?php endforeach; ?></select><button class="button secondary" type="submit">Save</button></form></td>
             </tr>
         <?php endforeach; ?></tbody>
     </table></div>

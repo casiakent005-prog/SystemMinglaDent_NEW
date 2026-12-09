@@ -67,17 +67,18 @@ $receipts = $stmt->fetchAll();
 $stmt = $pdo->prepare("SELECT i.invoice_id, i.description, i.amount, i.status, i.created_at, c.clinic_name, COALESCE(paid.total_paid, 0) AS total_paid FROM clinic_invoices i INNER JOIN patients p ON p.patient_id = i.patient_id INNER JOIN clinics c ON c.clinic_id = i.clinic_id LEFT JOIN (SELECT invoice_id, SUM(amount) AS total_paid FROM clinic_payments WHERE payment_status = 'paid' AND invoice_id IS NOT NULL GROUP BY invoice_id) paid ON paid.invoice_id = i.invoice_id WHERE p.user_id = ? AND i.status <> 'void' ORDER BY i.created_at DESC");
 $stmt->execute([$patient['user_id']]);
 $invoices = $stmt->fetchAll();
-patientPortalStart($patient, 'My history and receipts', 'history');
+patientPortalStart($patient, 'My History', 'history');
 ?>
 <?php if (($_GET['payment'] ?? '') === 'pending'): ?><div class="notice">The online payment is still being confirmed. Refresh this page in a moment.</div><?php elseif (($_GET['checkout'] ?? '') === 'cancelled'): ?><div class="notice">Checkout was cancelled. A new appointment reservation was released; existing invoice balances remain unpaid.</div><?php endif; ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo patientPortalEscape($message); ?></div><?php endif; ?>
 <section class="card">
-    <h3>Appointments and balances</h3>
+    <div class="section-head"><div><h3>Appointment history</h3><p>Clinic, dentist, service, date, and status for each visit.</p></div></div>
     <?php if (!$appointments): ?><p class="empty-state">Your appointments and visits will appear here.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Clinic</th><th>Service</th><th>Dentist</th><th>Status</th><th>Balance</th><th>Clinic review</th></tr></thead><tbody>
+    <div class="table-wrap"><table class="patient-table"><thead><tr><th>Date</th><th>Time</th><th>Clinic</th><th>Service</th><th>Dentist</th><th>Status</th><th>Balance</th><th>Clinic review</th></tr></thead><tbody>
         <?php foreach ($appointments as $appointment): $due = max(0, (float) $appointment['invoice_amount'] - (float) $appointment['total_paid']); ?>
         <tr>
-            <td><?php echo patientPortalEscape(date('M j, Y g:i A', strtotime($appointment['appointment_date']))); ?></td>
+            <td><?php echo patientPortalEscape(date('M j, Y', strtotime($appointment['appointment_date']))); ?></td>
+            <td><?php echo patientPortalEscape(date('g:i A', strtotime($appointment['appointment_date']))); ?></td>
             <td><?php echo patientPortalEscape($appointment['clinic_name']); ?></td>
             <td><?php echo patientPortalEscape($appointment['service_name'] ?: 'Visit'); ?></td>
             <td><?php echo patientPortalEscape($appointment['dentist_name'] ?: 'Not assigned'); ?></td>
@@ -90,7 +91,7 @@ patientPortalStart($patient, 'My history and receipts', 'history');
                     <span class="badge <?php echo patientPortalEscape($appointment['rating_status']); ?>"><?php echo patientPortalEscape(ucfirst($appointment['rating_status'])); ?></span>
                     <div><?php echo (int) $appointment['rating']; ?>/5<?php if ($appointment['feedback']): ?> — <?php echo patientPortalEscape($appointment['feedback']); ?><?php endif; ?></div>
                 <?php else: ?>
-                    <form method="post" class="form-grid">
+                    <form method="post" class="review-form">
                         <input type="hidden" name="csrf_token" value="<?php echo patientPortalEscape($csrfToken); ?>">
                         <input type="hidden" name="action" value="submit_rating">
                         <input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>">
@@ -114,9 +115,9 @@ patientPortalStart($patient, 'My history and receipts', 'history');
 </section>
 
 <section class="card">
-    <h3>Invoices and balances</h3>
+    <div class="section-head"><div><h3>Invoices and balances</h3></div></div>
     <?php if (!$invoices): ?><p class="empty-state">There are no invoices on your account.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Clinic</th><th>Date</th><th>Total</th><th>Paid</th><th>Balance</th><th>Payment</th></tr></thead><tbody>
+    <div class="table-wrap"><table class="patient-table"><thead><tr><th>Invoice</th><th>Clinic</th><th>Date</th><th>Total</th><th>Paid</th><th>Balance</th><th>Payment</th></tr></thead><tbody>
     <?php foreach ($invoices as $invoice): $due = max(0, (float) $invoice['amount'] - (float) $invoice['total_paid']); ?>
         <tr><td><?php echo patientPortalEscape($invoice['description']); ?></td><td><?php echo patientPortalEscape($invoice['clinic_name']); ?></td><td><?php echo patientPortalEscape(date('M j, Y', strtotime($invoice['created_at']))); ?></td><td>₱<?php echo number_format((float) $invoice['amount'], 2); ?></td><td>₱<?php echo number_format((float) $invoice['total_paid'], 2); ?></td><td>₱<?php echo number_format($due, 2); ?></td><td><?php if ($due > 0.001 && patientPortalPayMongoSecretKey()): ?><form method="post" action="checkout.php"><input type="hidden" name="csrf_token" value="<?php echo patientPortalEscape($csrfToken); ?>"><input type="hidden" name="invoice_id" value="<?php echo (int) $invoice['invoice_id']; ?>"><button class="button" type="submit"><i class="fas fa-lock"></i> Pay online</button></form><?php elseif ($due > 0.001): ?>Pay at clinic<?php else: ?><span class="badge">Paid</span><?php endif; ?></td></tr>
     <?php endforeach; ?>
@@ -125,11 +126,11 @@ patientPortalStart($patient, 'My history and receipts', 'history');
 </section>
 
 <section class="card">
-    <h3>Dental history</h3>
+    <div class="section-head"><div><h3>Dental history</h3></div></div>
     <?php if (!$records): ?><p class="empty-state">No dental records are available yet.</p><?php else: ?>
         <?php foreach ($records as $record): $toothChart = json_decode($record['tooth_chart'] ?? '', true) ?: []; ?>
-        <details style="padding: 14px 0; border-bottom: 1px solid #e9edf0;">
-            <summary style="cursor:pointer;font-weight:600;"><?php echo patientPortalEscape(date('M j, Y', strtotime($record['recorded_at']))); ?> | <?php echo patientPortalEscape($record['clinic_name']); ?> | <?php echo patientPortalEscape($record['dentist_name']); ?></summary>
+        <details class="record-block">
+            <summary><?php echo patientPortalEscape(date('M j, Y', strtotime($record['recorded_at']))); ?> · <?php echo patientPortalEscape($record['clinic_name']); ?> · <?php echo patientPortalEscape($record['dentist_name']); ?></summary>
             <dl class="info-list" style="margin-top:14px;">
                 <div><dt>Diagnosis</dt><dd><?php echo nl2br(patientPortalEscape($record['diagnosis'])); ?></dd></div>
                 <div><dt>Examination findings</dt><dd><?php echo nl2br(patientPortalEscape($record['examination_findings'])); ?></dd></div>
@@ -143,23 +144,23 @@ patientPortalStart($patient, 'My history and receipts', 'history');
 </section>
 
 <section class="card">
-    <h3>Treatment history and planned procedures</h3>
+    <div class="section-head"><div><h3>Treatment history</h3></div></div>
     <?php if (!$treatments): ?><p class="empty-state">No procedures have been recorded.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Procedure</th><th>Tooth</th><th>Clinic</th><th>Dentist</th><th>Status</th><th>Notes</th></tr></thead><tbody><?php foreach ($treatments as $treatment): ?><tr><td><?php echo patientPortalEscape($treatment['treatment_date']); ?></td><td><?php echo patientPortalEscape($treatment['procedure_name']); ?></td><td><?php echo patientPortalEscape($treatment['tooth_number'] ?: 'General'); ?></td><td><?php echo patientPortalEscape($treatment['clinic_name']); ?></td><td><?php echo patientPortalEscape($treatment['dentist_name']); ?></td><td><span class="badge <?php echo patientPortalEscape($treatment['status']); ?>"><?php echo patientPortalEscape($treatment['status']); ?></span></td><td><?php echo patientPortalEscape($treatment['notes']); ?></td></tr><?php endforeach; ?></tbody></table></div>
+    <div class="table-wrap"><table class="patient-table"><thead><tr><th>Date</th><th>Procedure</th><th>Tooth</th><th>Clinic</th><th>Dentist</th><th>Status</th><th>Notes</th></tr></thead><tbody><?php foreach ($treatments as $treatment): ?><tr><td><?php echo patientPortalEscape($treatment['treatment_date']); ?></td><td><?php echo patientPortalEscape($treatment['procedure_name']); ?></td><td><?php echo patientPortalEscape($treatment['tooth_number'] ?: 'General'); ?></td><td><?php echo patientPortalEscape($treatment['clinic_name']); ?></td><td><?php echo patientPortalEscape($treatment['dentist_name']); ?></td><td><span class="badge <?php echo patientPortalEscape($treatment['status']); ?>"><?php echo patientPortalEscape($treatment['status']); ?></span></td><td><?php echo patientPortalEscape($treatment['notes']); ?></td></tr><?php endforeach; ?></tbody></table></div>
     <?php endif; ?>
 </section>
 
 <section class="card">
-    <h3>Documents and X-rays</h3>
+    <div class="section-head"><div><h3>Documents and X-rays</h3></div></div>
     <?php if (!$documents): ?><p class="empty-state">No documents have been attached to your records yet.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Document</th><th>Type</th><th>Clinic</th><th>Uploaded</th><th></th></tr></thead><tbody><?php foreach ($documents as $document): ?><tr><td><?php echo patientPortalEscape($document['original_name']); ?></td><td><?php echo patientPortalEscape($document['document_type']); ?></td><td><?php echo patientPortalEscape($document['clinic_name']); ?></td><td><?php echo patientPortalEscape(date('M j, Y', strtotime($document['created_at']))); ?></td><td><a class="button-link secondary" href="document.php?id=<?php echo (int) $document['document_id']; ?>">View</a></td></tr><?php endforeach; ?></tbody></table></div>
+    <div class="table-wrap"><table class="patient-table"><thead><tr><th>Document</th><th>Type</th><th>Clinic</th><th>Uploaded</th><th>Action</th></tr></thead><tbody><?php foreach ($documents as $document): ?><tr><td><?php echo patientPortalEscape($document['original_name']); ?></td><td><?php echo patientPortalEscape($document['document_type']); ?></td><td><?php echo patientPortalEscape($document['clinic_name']); ?></td><td><?php echo patientPortalEscape(date('M j, Y', strtotime($document['created_at']))); ?></td><td><a class="button-link secondary" href="document.php?id=<?php echo (int) $document['document_id']; ?>">View</a></td></tr><?php endforeach; ?></tbody></table></div>
     <?php endif; ?>
 </section>
 
 <section class="card">
-    <h3>Receipts</h3>
+    <div class="section-head"><div><h3>Receipts</h3></div></div>
     <?php if (!$receipts): ?><p class="empty-state">Receipts for your payments will appear here.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Receipt</th><th>Clinic</th><th>Paid</th><th>Date</th><th></th></tr></thead><tbody><?php foreach ($receipts as $receipt): ?><tr><td><?php echo patientPortalEscape($receipt['receipt_number']); ?></td><td><?php echo patientPortalEscape($receipt['clinic_name']); ?></td><td>₱<?php echo number_format((float) $receipt['amount'], 2); ?></td><td><?php echo patientPortalEscape(date('M j, Y g:i A', strtotime($receipt['paid_at']))); ?></td><td><a class="button-link secondary" href="receipt.php?id=<?php echo (int) $receipt['payment_id']; ?>">View receipt</a></td></tr><?php endforeach; ?></tbody></table></div>
+    <div class="table-wrap"><table class="patient-table"><thead><tr><th>Receipt</th><th>Clinic</th><th>Paid</th><th>Date</th><th>Action</th></tr></thead><tbody><?php foreach ($receipts as $receipt): ?><tr><td><?php echo patientPortalEscape($receipt['receipt_number']); ?></td><td><?php echo patientPortalEscape($receipt['clinic_name']); ?></td><td>₱<?php echo number_format((float) $receipt['amount'], 2); ?></td><td><?php echo patientPortalEscape(date('M j, Y g:i A', strtotime($receipt['paid_at']))); ?></td><td><a class="button-link secondary" href="receipt.php?id=<?php echo (int) $receipt['payment_id']; ?>">View receipt</a></td></tr><?php endforeach; ?></tbody></table></div>
     <?php endif; ?>
 </section>
 <?php patientPortalEnd(); ?>

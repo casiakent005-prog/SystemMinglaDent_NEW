@@ -97,7 +97,7 @@ clinicAdminStart($context, 'Manage Staff', 'staff');
 
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 <section class="card">
-    <div class="week-nav"><h3>All Staff</h3><button class="button" onclick="openModal('addStaffModal')"><i class="fas fa-plus"></i> Add Staff</button></div>
+    <div class="section-head"><div><h3>Clinic staff</h3><p>Accounts are created only for this clinic.</p></div><button class="button" type="button" onclick="openModal('addStaffModal')"><i class="fas fa-plus"></i> Add staff</button></div>
     <div class="table-wrap"><table>
         <thead><tr><th>Name</th><th>Email</th><th>Clinic</th><th>Role</th><th>Status</th><th></th></tr></thead>
         <tbody>
@@ -106,7 +106,11 @@ clinicAdminStart($context, 'Manage Staff', 'staff');
                 <td><?php echo clinicPortalEscape($member['name']); ?></td>
                 <td><?php echo clinicPortalEscape($member['email']); ?></td>
                 <td><?php echo clinicPortalEscape($member['clinic_name']); ?></td>
-                <td><span class="badge"><?php echo ucfirst(clinicPortalEscape(str_replace('_', ' ', $member['role']))); ?><?php if ($member['role'] === 'clinic_admin' && $member['is_dentist']) echo ' + Dentist'; ?></span></td>
+                <td><span class="badge"><?php
+                    $roleLabels = ['dentist' => 'Dentist', 'assistant' => 'Dental Assistant', 'staff' => 'Receptionist / Cashier', 'clinic_admin' => 'Clinic Admin'];
+                    echo clinicPortalEscape($roleLabels[$member['role']] ?? $member['role']);
+                    if ($member['role'] === 'clinic_admin' && $member['is_dentist']) echo ' + Dentist';
+                ?></span></td>
                 <td><span class="badge <?php echo clinicPortalEscape($member['account_status']); ?>"><?php echo ucfirst(clinicPortalEscape($member['account_status'])); ?></span></td>
                 <td>
                     <div class="actions">
@@ -184,8 +188,8 @@ clinicAdminStart($context, 'Manage Staff', 'staff');
                 <?php if ($isGlobalAdmin): ?>
                 <div class="form-field full"><label>Clinic</label><select name="clinic_id" required><?php foreach ($clinics as $clinic): ?><option value="<?php echo (int) $clinic['clinic_id']; ?>"><?php echo clinicPortalEscape($clinic['clinic_name']); ?></option><?php endforeach; ?></select></div>
                 <?php endif; ?>
-                <div class="form-field full"><label>Role</label><select name="role" required><option value="clinic_admin">Clinic Admin</option><option value="dentist">Dentist</option><option value="assistant">Assistant</option><option value="staff">Staff</option></select></div>
-                <div class="form-field full"><label><input type="checkbox" name="is_dentist" value="1"> Also practices as dentist (Clinic Admin)</label></div>
+                <div class="form-field full"><label>Role</label><select name="role" required><option value="dentist">Dentist</option><option value="assistant">Dental Assistant</option><option value="staff">Receptionist / Cashier</option><option value="clinic_admin">Clinic Admin</option></select></div>
+                <div class="form-field full"><label><input type="checkbox" name="is_dentist" value="1"> This clinic admin also practices as a dentist on the same account</label></div>
             </div>
             <button type="submit" class="button"><i class="fas fa-plus"></i> Add Staff</button>
         </form>
@@ -203,8 +207,8 @@ clinicAdminStart($context, 'Manage Staff', 'staff');
             <div class="form-grid">
                 <div class="form-field"><label>Name</label><input type="text" name="name" id="editName" required></div>
                 <div class="form-field"><label>Email</label><input type="email" name="email" id="editEmail" required></div>
-                <div class="form-field full"><label>Role</label><select name="role" id="editRole" required><option value="clinic_admin">Clinic Admin</option><option value="dentist">Dentist</option><option value="assistant">Assistant</option><option value="staff">Staff</option></select></div>
-                <div class="form-field full"><label><input type="checkbox" id="editIsDentist" name="is_dentist" value="1"> Also practices as dentist (Clinic Admin)</label></div>
+                <div class="form-field full"><label>Role</label><select name="role" id="editRole" required><option value="dentist">Dentist</option><option value="assistant">Dental Assistant</option><option value="staff">Receptionist / Cashier</option><option value="clinic_admin">Clinic Admin</option></select></div>
+                <div class="form-field full"><label><input type="checkbox" id="editIsDentist" name="is_dentist" value="1"> This clinic admin also practices as a dentist on the same account</label></div>
             </div>
             <button type="submit" class="button"><i class="fas fa-save"></i> Update Staff</button>
         </form>

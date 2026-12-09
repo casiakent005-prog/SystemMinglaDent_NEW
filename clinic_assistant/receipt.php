@@ -8,12 +8,7 @@ $stmt = $pdo->prepare("SELECT p.*, pt.name AS patient_name, pt.email AS patient_
 $stmt->execute([$paymentId, $context['clinic_id']]);
 $receipt = $stmt->fetch();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'appointments', 'label' => 'Appointments', 'href' => 'appointments.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'payments', 'label' => 'Payments', 'href' => 'payments.php', 'icon' => 'fa-cash-register'],
-];
+$navigation = clinicAssistantNavigation();
 
 clinicPortalStart($context, 'Payment Receipt', 'payments', $navigation);
 ?>
@@ -21,7 +16,7 @@ clinicPortalStart($context, 'Payment Receipt', 'payments', $navigation);
     <section class="card"><p class="empty-state">Receipt not found for this clinic.</p><a class="button-link secondary" href="payments.php">Back to payments</a></section>
 <?php else: ?>
     <section class="card receipt">
-        <div class="week-nav"><div><h3>Payment receipt</h3><p><?php echo clinicPortalEscape($receipt['clinic_name']); ?></p></div><div class="actions print-actions"><button class="button" type="button" onclick="window.print()"><i class="fas fa-print"></i> Print receipt</button><a class="button-link secondary" href="payments.php">Back</a></div></div>
+        <div class="section-head"><div><h3>Payment receipt</h3><p><?php echo clinicPortalEscape($receipt['clinic_name']); ?></p></div><div class="row-actions print-actions"><button class="button" type="button" onclick="window.print()"><i class="fas fa-print"></i> Print receipt</button><a class="button-link secondary" href="payments.php">Back to payments</a></div></div>
         <dl class="info-list">
             <div class="week-nav"><dt>Receipt number</dt><dd><strong><?php echo clinicPortalEscape($receipt['receipt_number']); ?></strong></dd></div>
             <div class="week-nav"><dt>Date paid</dt><dd><?php echo clinicPortalEscape(date('F j, Y g:i A', strtotime($receipt['paid_at']))); ?></dd></div>

@@ -3,17 +3,100 @@ require_once __DIR__ . '/../clinic_portal/bootstrap.php';
 
 define('PATIENT_APPOINTMENT_DOWNPAYMENT_RATE', 0.20);
 
-function patientPortalAppointmentTimeSlots(): array
+function patientPortalClinicBookingPolicy(PDO $pdo, int $clinicId): array
 {
+    $defaults = [
+        'slot_minutes' => 60,
+        'day_start' => '09:00:00',
+        'day_end' => '16:00:00',
+        'max_per_slot' => 10,
+        'cancel_notice_hours' => 0,
+        'reschedule_notice_hours' => 0,
+        'policy_text' => '',
+    ];
+
+    try {
+        $stmt = $pdo->prepare('SELECT slot_minutes, day_start, day_end, max_per_slot, cancel_notice_hours, reschedule_notice_hours, policy_text FROM clinic_booking_policies WHERE clinic_id = ? LIMIT 1');
+        $stmt->execute([$clinicId]);
+        $row = $stmt->fetch();
+    } catch (PDOException $exception) {
+        return $defaults;
+    }
+
+    if (!$row) {
+        return $defaults;
+    }
+
+    $step = (int) $row['slot_minutes'];
+    if (!in_array($step, [15, 30, 60], true)) {
+        $step = 60;
+    }
+    $capacity = (int) $row['max_per_slot'];
+    if ($capacity < 1 || $capacity > 30) {
+        $capacity = 10;
+    }
+
+    return [
+        'slot_minutes' => $step,
+        'day_start' => substr((string) $row['day_start'], 0, 8) ?: '09:00:00',
+        'day_end' => substr((string) $row['day_end'], 0, 8) ?: '16:00:00',
+        'max_per_slot' => $capacity,
+        'cancel_notice_hours' => max(0, min(168, (int) $row['cancel_notice_hours'])),
+        'reschedule_notice_hours' => max(0, min(168, (int) $row['reschedule_notice_hours'])),
+        'policy_text' => (string) ($row['policy_text'] ?? ''),
+    ];
+}
+
+function patientPortalClinicIsClosed(PDO $pdo, int $clinicId, string $date): bool
+{
+    if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
+        return false;
+    }
+
+    try {
+        $stmt = $pdo->prepare('SELECT 1 FROM clinic_closures WHERE clinic_id = ? AND closure_date = ? LIMIT 1');
+        $stmt->execute([$clinicId, $date]);
+        return (bool) $stmt->fetchColumn();
+    } catch (PDOException $exception) {
+        return false;
+    }
+}
+
+function patientPortalAppointmentTimeSlots(?array $policy = null): array
+{
+    $start = '09:00:00';
+    $end = '16:00:00';
+    $step = 60;
+    if ($policy) {
+        $start = substr((string) ($policy['day_start'] ?? $start), 0, 8);
+        $end = substr((string) ($policy['day_end'] ?? $end), 0, 8);
+        $step = (int) ($policy['slot_minutes'] ?? 60);
+        if (!in_array($step, [15, 30, 60], true)) {
+            $step = 60;
+        }
+    }
+
+    $cursor = DateTimeImmutable::createFromFormat('!H:i:s', $start);
+    $limit = DateTimeImmutable::createFromFormat('!H:i:s', $end);
+    if (!$cursor || !$limit || $cursor >= $limit) {
+        $cursor = DateTimeImmutable::createFromFormat('!H:i:s', '09:00:00');
+        $limit = DateTimeImmutable::createFromFormat('!H:i:s', '16:00:00');
+        $step = 60;
+    }
+
     $slots = [];
-    for ($hour = 9; $hour <= 15; $hour++) {
-        $start = sprintf('%02d:00:00', $hour);
-        $end = sprintf('%02d:00:00', $hour + 1);
-        $slots[$start] = [
-            'start' => $start,
-            'end' => $end,
-            'label' => date('h:i A', strtotime($start)) . ' - ' . date('h:i A', strtotime($end)),
+    for ($guard = 0; $cursor < $limit && $guard < 48; $guard++) {
+        $slotEnd = $cursor->modify('+' . $step . ' minutes');
+        if ($slotEnd > $limit) {
+            break;
+        }
+        $key = $cursor->format('H:i:s');
+        $slots[$key] = [
+            'start' => $key,
+            'end' => $slotEnd->format('H:i:s'),
+            'label' => $cursor->format('g:i A') . ' - ' . $slotEnd->format('g:i A'),
         ];
+        $cursor = $slotEnd;
     }
 
     return $slots;
@@ -70,14 +153,18 @@ function patientPortalAppointmentSlotLockNames(int $clinicId, DateTimeImmutable 
 
 function patientPortalAppointmentExceedsCapacity(PDO $pdo, int $clinicId, DateTimeImmutable $start, DateTimeImmutable $end, int $excludeAppointmentId = 0): bool
 {
+    $policy = patientPortalClinicBookingPolicy($pdo, $clinicId);
+    $limit = (int) $policy['max_per_slot'];
+    $step = (int) $policy['slot_minutes'];
     $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE clinic_id = ? AND status IN ('scheduled', 'confirmed') AND appointment_date < ? AND COALESCE(appointment_end, DATE_ADD(appointment_date, INTERVAL 60 MINUTE)) > ? AND (? = 0 OR appointment_id <> ?)");
-    $slotStart = $start->setTime((int) $start->format('H'), 0, 0);
-    for (; $slotStart < $end; $slotStart = $slotStart->modify('+1 hour')) {
-        $slotEnd = $slotStart->modify('+1 hour');
+    $slotStart = $step === 60 ? $start->setTime((int) $start->format('H'), 0, 0) : $start;
+    for ($guard = 0; $slotStart < $end && $guard < 48; $guard++) {
+        $slotEnd = $slotStart->modify('+' . $step . ' minutes');
         $stmt->execute([$clinicId, $slotEnd->format('Y-m-d H:i:s'), $slotStart->format('Y-m-d H:i:s'), $excludeAppointmentId, $excludeAppointmentId]);
-        if ((int) $stmt->fetchColumn() >= 10) {
+        if ((int) $stmt->fetchColumn() >= $limit) {
             return true;
         }
+        $slotStart = $slotEnd;
     }
 
     return false;
@@ -93,6 +180,22 @@ function patientPortalExpireAppointmentReservations(PDO $pdo): void
     $stmt = $pdo->prepare("UPDATE clinic_payments SET payment_status = 'failed', notes = 'Appointment downpayment checkout expired.' WHERE payment_status = 'pending' AND notes LIKE 'Appointment downpayment:%' AND created_at < DATE_SUB(NOW(), INTERVAL 30 MINUTE)");
     $stmt->execute();
     $pdo->commit();
+}
+
+function patientPortalLocalTestPasskey(): string
+{
+    return 'mingladent-test';
+}
+
+function patientPortalRedirectLocalTestCheckout(PDO $pdo, int $paymentId, int $clinicId): void
+{
+    $stmt = $pdo->prepare("UPDATE clinic_payments SET gateway_reference = ? WHERE payment_id = ? AND clinic_id = ? AND payment_status = 'pending'");
+    $stmt->execute(['local-test-' . $paymentId, $paymentId, $clinicId]);
+    if ($stmt->rowCount() !== 1) {
+        throw new RuntimeException('The test checkout could not be opened.');
+    }
+    header('Location: paymongo_test.php?payment_id=' . $paymentId);
+    exit;
 }
 
 function patientPortalPayMongoSecretKey(): ?string

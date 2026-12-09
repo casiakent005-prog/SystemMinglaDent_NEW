@@ -45,25 +45,17 @@ $stmt = $pdo->prepare("SELECT * FROM clinic_messages WHERE clinic_id = ?{$status
 $stmt->execute($params);
 $messages = $stmt->fetchAll();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'appointments', 'label' => 'Appointments', 'href' => 'appointments.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'payments', 'label' => 'Payments', 'href' => 'payments.php', 'icon' => 'fa-cash-register'],
-    ['key' => 'messages', 'label' => 'Messages', 'href' => 'messages.php', 'icon' => 'fa-envelope'],
-    ['key' => 'activity', 'label' => 'Activity log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],
-    ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
-    ['key' => 'profile', 'label' => 'Profile', 'href' => 'profile.php', 'icon' => 'fa-id-card'],
-];
+$navigation = clinicAssistantNavigation();
 
 clinicPortalStart($context, 'Messages', 'messages', $navigation);
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
 <section class="card">
-    <div class="week-nav"><h3>Clinic Messages</h3><form method="get" class="actions"><select name="status" aria-label="Filter by status"><option value="">All messages</option><option value="pending" <?php echo $statusFilter === 'pending' ? 'selected' : ''; ?>>Pending</option><option value="read" <?php echo $statusFilter === 'read' ? 'selected' : ''; ?>>Read</option><option value="replied" <?php echo $statusFilter === 'replied' ? 'selected' : ''; ?>>Replied</option></select><button class="button secondary" type="submit"><i class="fas fa-filter"></i> Filter</button></form></div>
+    <div class="section-head"><div><h3>Clinic messages</h3><p>Messages sent to this clinic. Status changes stay on this clinic's inbox.</p></div></div>
+    <form method="get" class="filter-bar"><div class="form-field"><label for="status">Status</label><select id="status" name="status"><option value="">All messages</option><option value="pending" <?php echo $statusFilter === 'pending' ? 'selected' : ''; ?>>Pending</option><option value="read" <?php echo $statusFilter === 'read' ? 'selected' : ''; ?>>Read</option><option value="replied" <?php echo $statusFilter === 'replied' ? 'selected' : ''; ?>>Replied</option></select></div><div class="filter-actions"><button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button><?php if ($statusFilter !== ''): ?><a class="button secondary" href="messages.php">Clear</a><?php endif; ?></div></form>
     <?php if (!$messages): ?><p class="empty-state">No messages yet.</p><?php else: ?>
-    <div class="table-wrap"><table>
+    <div class="table-wrap"><table class="admin-table">
         <thead><tr><th>Date</th><th>Sender</th><th>Email</th><th>Phone</th><th>Message</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody><?php foreach ($messages as $msg): ?>
             <tr>
@@ -79,22 +71,5 @@ clinicPortalStart($context, 'Messages', 'messages', $navigation);
     </table></div>
     <?php endif; ?>
 </section>
-
-<style>
-.badge.pending {
-    background: #fff3cd;
-    color: #856404;
-}
-
-.badge.read {
-    background: #d1ecf1;
-    color: #0c5460;
-}
-
-.badge.replied {
-    background: #e7f4e8;
-    color: #28633b;
-}
-</style>
 
 <?php clinicPortalEnd(); ?>

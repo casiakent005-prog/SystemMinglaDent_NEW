@@ -8,7 +8,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !patientPortalVerifyCsrf()) {
 }
 
 $secretKey = patientPortalPayMongoSecretKey();
-if (!$secretKey || !function_exists('curl_init')) {
+$localTestCheckout = $secretKey === null;
+if (!$localTestCheckout && !function_exists('curl_init')) {
     http_response_code(503);
     exit('PayMongo test checkout is unavailable. Configure PAYMONGO_SECRET_KEY with a PayMongo test secret (sk_test_...) in the Apache/XAMPP environment, then restart Apache. Live keys are not accepted.');
 }
@@ -49,7 +50,7 @@ if (($_POST['appointment_booking'] ?? '') === '1') {
     $appointmentEnd = $appointmentDate->modify('+' . (int) $service['duration'] . ' minutes');
     $scheduleMap = patientPortalAppointmentScheduleMap($pdo, $clinicId, $staffId);
     if (!patientPortalAppointmentScheduleAllows($scheduleMap, $appointmentDate, (int) $service['duration'])) {
-        http_response_code($safeBookingMessage ? 409 : 500);
+        http_response_code(409);
         exit('The assigned dentist is no longer available at that time. Return to the calendar and choose another slot.');
     }
 
@@ -97,12 +98,6 @@ if (($_POST['appointment_booking'] ?? '') === '1') {
 
         $start = $appointmentDate->format('Y-m-d H:i:s');
         $end = $appointmentEnd->format('Y-m-d H:i:s');
-        $dentistConflictStmt = $pdo->prepare("SELECT appointment_id FROM appointments WHERE clinic_id = ? AND staff_id = ? AND status IN ('scheduled', 'confirmed') AND appointment_date < ? AND COALESCE(appointment_end, DATE_ADD(appointment_date, INTERVAL 60 MINUTE)) > ? LIMIT 1");
-        $dentistConflictStmt->execute([$clinicId, $staffId, $end, $start]);
-        if ($dentistConflictStmt->fetchColumn()) {
-            throw new RuntimeException('The selected time was just booked. Return to the calendar and choose another slot.');
-        }
-
         if (patientPortalAppointmentExceedsCapacity($pdo, $clinicId, $appointmentDate, $appointmentEnd)) {
             throw new RuntimeException('The selected time slot has just reached capacity. Return to the calendar and choose another slot.');
         }
@@ -159,6 +154,10 @@ if (($_POST['appointment_booking'] ?? '') === '1') {
         }
         http_response_code(409);
         exit($safeBookingMessage ? $bookingFailure->getMessage() : 'Could not reserve this appointment. Return to the calendar and try again.');
+    }
+
+    if ($localTestCheckout) {
+        patientPortalRedirectLocalTestCheckout($pdo, $paymentId, $clinicId);
     }
 
     $baseUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
@@ -241,6 +240,10 @@ $pendingStmt = $pdo->prepare("INSERT INTO clinic_payments (clinic_id, patient_id
 $pendingStmt->execute([$invoice['clinic_id'], $invoice['patient_id'], $invoice['appointment_id'], $invoiceId, $patient['user_id'], $balance, $receiptNumber]);
 $paymentId = (int) $pdo->lastInsertId();
 $pdo->commit();
+
+if ($localTestCheckout) {
+    patientPortalRedirectLocalTestCheckout($pdo, $paymentId, (int) $invoice['clinic_id']);
+}
 
 $baseUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
 $payload = [

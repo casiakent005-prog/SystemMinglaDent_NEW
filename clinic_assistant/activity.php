@@ -20,21 +20,10 @@ $stmt = $pdo->prepare($query);
 $stmt->execute($params);
 $activities = $stmt->fetchAll();
 
-$navigation = [
-    ['key' => 'dashboard', 'label' => 'Dashboard', 'href' => 'dashboard.php', 'icon' => 'fa-home'],
-    ['key' => 'patients', 'label' => 'Patients', 'href' => 'patients.php', 'icon' => 'fa-user-injured'],
-    ['key' => 'appointments', 'label' => 'Appointments', 'href' => 'appointments.php', 'icon' => 'fa-calendar-alt'],
-    ['key' => 'payments', 'label' => 'Payments', 'href' => 'payments.php', 'icon' => 'fa-cash-register'],
-    ['key' => 'messages', 'label' => 'Messages', 'href' => 'messages.php', 'icon' => 'fa-envelope'],
-    ['key' => 'activity', 'label' => 'Activity log', 'href' => 'activity.php', 'icon' => 'fa-clipboard-list'],
-    ['key' => 'reports', 'label' => 'Reports', 'href' => 'reports.php', 'icon' => 'fa-chart-line'],
-    ['key' => 'profile', 'label' => 'Profile', 'href' => 'profile.php', 'icon' => 'fa-id-card'],
-];
+$navigation = clinicAssistantNavigation();
 
 clinicPortalStart($context, 'Activity log', 'activity', $navigation);
 ?>
-<header class="top-bar"><div class="page-title"><h2>Activity log</h2><p>Security events and record changes</p></div></header>
-<section class="card"><form method="get" class="actions"><div class="form-field"><label for="from">From</label><input id="from" name="from" type="date" value="<?php echo clinicPortalEscape($startDate->format('Y-m-d')); ?>" required></div><div class="form-field"><label for="to">To</label><input id="to" name="to" type="date" value="<?php echo clinicPortalEscape($endDate->format('Y-m-d')); ?>" required></div><button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button></form></section>
-<section class="card"><h3>Latest events (up to 200)</h3><?php if (!$activities): ?><p class="empty-state">No activity in this date range.</p><?php else: ?><div class="table-wrap"><table><thead><tr><th>Date/time</th><th>User</th><th>Action</th><th>Record</th></tr></thead><tbody><?php foreach ($activities as $activity): ?><tr><td><?php echo clinicPortalEscape(date('M j, Y g:i A', strtotime($activity['created_at']))); ?></td><td><?php echo clinicPortalEscape($activity['actor_name'] ?: 'System'); ?></td><td><?php echo clinicPortalEscape($activity['action']); ?></td><td><?php echo clinicPortalEscape($activity['entity_type']); ?> #<?php echo (int) $activity['entity_id']; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
-<p class="empty-state">The activity log records event type and record ID only; it does not store diagnosis text or contact details.</p>
+<section class="card"><form method="get" class="filter-bar"><div class="form-field"><label for="from">From</label><input id="from" name="from" type="date" value="<?php echo clinicPortalEscape($startDate->format('Y-m-d')); ?>" required></div><div class="form-field"><label for="to">To</label><input id="to" name="to" type="date" value="<?php echo clinicPortalEscape($endDate->format('Y-m-d')); ?>" required></div><div class="filter-actions"><button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button></div></form></section>
+<section class="card"><div class="section-head"><div><h3>Latest events</h3><p>Up to 200 events. The log stores the action and record ID, not diagnosis text or contact details.</p></div></div><?php if (!$activities): ?><p class="empty-state">No activity in this date range.</p><?php else: ?><div class="table-wrap"><table class="admin-table"><thead><tr><th>Date and time</th><th>User</th><th>Action</th><th>Record</th></tr></thead><tbody><?php foreach ($activities as $activity): ?><tr><td><?php echo clinicPortalEscape(date('M j, Y g:i A', strtotime($activity['created_at']))); ?></td><td><?php echo clinicPortalEscape($activity['actor_name'] ?: 'System'); ?></td><td><?php echo clinicPortalEscape($activity['action']); ?></td><td><?php echo clinicPortalEscape($activity['entity_type']); ?> #<?php echo (int) $activity['entity_id']; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
 <?php clinicPortalEnd(); ?>

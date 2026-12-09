@@ -2,9 +2,9 @@
 require_once 'bootstrap.php';
 require_once 'layout.php';
 
-function patientAppointmentAvailability(PDO $pdo, int $clinicId, int $serviceId, string $month, int $excludeAppointmentId): array
+function patientAppointmentAvailability(PDO $pdo, int $clinicId, int $serviceId, string $month, int $excludeAppointmentId, int $preferredStaffId = 0): array
 {
-    $empty = ['ready' => false, 'today' => date('Y-m-d'), 'dates' => [], 'slots' => []];
+    $empty = ['ready' => false, 'today' => date('Y-m-d'), 'dates' => [], 'slots' => [], 'message' => ''];
     if (!preg_match('/^\d{4}-\d{2}$/', $month)) {
         return $empty;
     }
@@ -31,26 +31,46 @@ function patientAppointmentAvailability(PDO $pdo, int $clinicId, int $serviceId,
     $dentistStmt->execute([$clinicId]);
     $dentists = $dentistStmt->fetchAll();
     if (!$dentists) {
+        $empty['message'] = 'No dentist is available at this clinic.';
         return $empty;
     }
 
+    $chosenDentist = null;
+    foreach ($dentists as $dentist) {
+        if ((int) $dentist['staff_id'] === $preferredStaffId) {
+            $chosenDentist = $dentist;
+            break;
+        }
+    }
+    if (!$chosenDentist && count($dentists) === 1) {
+        $chosenDentist = $dentists[0];
+    }
+    if (!$chosenDentist) {
+        $empty['message'] = 'Choose a dentist to see available times.';
+        return $empty;
+    }
+
+    $staffId = (int) $chosenDentist['staff_id'];
+    $schedule = patientPortalAppointmentScheduleMap($pdo, $clinicId, $staffId);
     $firstDay = new DateTimeImmutable(sprintf('%04d-%02d-01 00:00:00', $year, $monthNumber));
     $nextMonth = $firstDay->modify('first day of next month');
     $appointmentsStmt = $pdo->prepare("SELECT appointment_id, staff_id, appointment_date, COALESCE(appointment_end, DATE_ADD(appointment_date, INTERVAL 60 MINUTE)) AS appointment_end FROM appointments WHERE clinic_id = ? AND status IN ('scheduled', 'confirmed') AND appointment_date < ? AND COALESCE(appointment_end, DATE_ADD(appointment_date, INTERVAL 60 MINUTE)) > ?");
     $appointmentsStmt->execute([$clinicId, $nextMonth->format('Y-m-d H:i:s'), $firstDay->format('Y-m-d H:i:s')]);
     $appointments = $appointmentsStmt->fetchAll();
-    $schedules = [];
-    foreach ($dentists as $dentist) {
-        $staffId = (int) $dentist['staff_id'];
-        $schedules[$staffId] = patientPortalAppointmentScheduleMap($pdo, $clinicId, $staffId);
-    }
     $now = new DateTimeImmutable();
-    $slots = patientPortalAppointmentTimeSlots();
+    $policy = patientPortalClinicBookingPolicy($pdo, $clinicId);
+    $slotCapacity = (int) $policy['max_per_slot'];
+    $slots = patientPortalAppointmentTimeSlots($policy);
     $dates = [];
     $dailySlots = [];
 
     for ($day = $firstDay; $day < $nextMonth; $day = $day->modify('+1 day')) {
         $dateKey = $day->format('Y-m-d');
+        if (patientPortalClinicIsClosed($pdo, $clinicId, $dateKey)) {
+            $dates[$dateKey] = 'unavailable';
+            $dailySlots[$dateKey] = [];
+            continue;
+        }
         $availableCount = 0;
         $futureWorkingSlots = 0;
         $fullyBookedWorkingSlots = 0;
@@ -74,55 +94,27 @@ function patientAppointmentAvailability(PDO $pdo, int $clinicId, int $serviceId,
                 }
             }
 
-            $remaining = max(0, 10 - $booked);
-            $assignedDentist = null;
-            $hasScheduledDentist = false;
-            foreach ($dentists as $dentist) {
-                $staffId = (int) $dentist['staff_id'];
-                $scheduleAllows = patientPortalAppointmentScheduleAllows($schedules[$staffId], $slotStart, $duration);
-                if ($scheduleAllows && $isFuture) {
-                    $hasScheduledDentist = true;
-                }
-                if (!$scheduleAllows || !$isFuture || $remaining < 1) {
-                    continue;
-                }
-
-                $dentistBusy = false;
-                foreach ($appointments as $appointment) {
-                    if ((int) $appointment['appointment_id'] === $excludeAppointmentId || (int) $appointment['staff_id'] !== $staffId) {
-                        continue;
-                    }
-
-                    $bookedStart = new DateTimeImmutable($appointment['appointment_date']);
-                    $bookedEnd = new DateTimeImmutable($appointment['appointment_end']);
-                    if ($bookedStart < $appointmentEnd && $bookedEnd > $slotStart) {
-                        $dentistBusy = true;
-                        break;
-                    }
-                }
-                if ($hasScheduledDentist) {
-                    $futureWorkingSlots++;
-                    if ($remaining === 0) {
-                        $fullyBookedWorkingSlots++;
-                    }
-                }
-                if (!$dentistBusy) {
-                    $assignedDentist = $dentist;
-                    break;
+            $remaining = max(0, $slotCapacity - $booked);
+            $scheduleAllows = patientPortalAppointmentScheduleAllows($schedule, $slotStart, $duration);
+            if ($scheduleAllows && $isFuture) {
+                $futureWorkingSlots++;
+                if ($remaining === 0) {
+                    $fullyBookedWorkingSlots++;
                 }
             }
 
-            $available = $assignedDentist !== null && $remaining > 0;
+            $available = $isFuture && $scheduleAllows && $remaining > 0;
             if ($available) {
                 $availableCount++;
             }
             $dailySlots[$dateKey][] = [
                 'start' => $slot['start'],
                 'label' => $slot['label'],
-                'remaining' => $available ? $remaining : 0,
+                'remaining' => $scheduleAllows ? $remaining : 0,
+                'capacity' => $slotCapacity,
                 'available' => $available,
-                'staff_id' => $available ? (int) $assignedDentist['staff_id'] : 0,
-                'dentist_name' => $available ? $assignedDentist['name'] : '',
+                'staff_id' => $staffId,
+                'dentist_name' => $scheduleAllows ? $chosenDentist['name'] : '',
             ];
         }
 
@@ -146,7 +138,8 @@ if (isset($_GET['availability'])) {
         (int) ($_GET['clinic_id'] ?? 0),
         (int) ($_GET['service_id'] ?? 0),
         (string) ($_GET['month'] ?? ''),
-        (int) ($_GET['exclude'] ?? 0)
+        (int) ($_GET['exclude'] ?? 0),
+        (int) ($_GET['staff_id'] ?? 0)
     );
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode($availability, JSON_UNESCAPED_SLASHES);
@@ -178,11 +171,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $message = 'This appointment has a pending downpayment checkout. Cancel the checkout first, or wait for its 30-minute hold to expire.';
                 $messageType = 'error';
             } else {
+                $policy = patientPortalClinicBookingPolicy($pdo, (int) $appointment['clinic_id']);
+                $noticeHours = (int) $policy['cancel_notice_hours'];
+                if ($noticeHours > 0 && strtotime((string) $appointment['appointment_date']) < time() + ($noticeHours * 3600)) {
+                    $message = 'This clinic requires cancellations at least ' . $noticeHours . ' hours before the visit.';
+                    $messageType = 'error';
+                } else {
                 $stmt = $pdo->prepare("UPDATE appointments SET status = 'cancelled' WHERE appointment_id = ? AND clinic_id = ? AND status = 'scheduled'");
                 $stmt->execute([$appointmentId, $appointment['clinic_id']]);
                 clinicPortalQueueAppointmentNotice($pdo, $patient, (int) $appointment['clinic_id'], $appointmentId, $appointment['appointment_date'], 'cancellation');
                 clinicPortalAudit($pdo, (int) $patient['user_id'], (int) $appointment['clinic_id'], 'patient.appointment_cancelled', 'appointment', $appointmentId);
                 $message = 'Your appointment was cancelled.';
+                }
             }
         }
     } elseif ($action === 'review_booking') {
@@ -191,8 +191,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $dateInput = trim($_POST['appointment_date'] ?? '');
         $appointmentDate = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $dateInput);
         $dateErrors = DateTimeImmutable::getLastErrors();
-        $timeSlots = patientPortalAppointmentTimeSlots();
-        $selectedTimeSlot = $appointmentDate ? ($timeSlots[$appointmentDate->format('H:00:00')] ?? null) : null;
+        $bookingPolicy = patientPortalClinicBookingPolicy($pdo, $clinicId);
+        $timeSlots = patientPortalAppointmentTimeSlots($bookingPolicy);
+        $selectedTimeSlot = $appointmentDate ? ($timeSlots[$appointmentDate->format('H:i:s')] ?? null) : null;
 
         $clinicStmt = $pdo->prepare("SELECT clinic_name FROM clinics WHERE clinic_id = ? AND status = 'approved' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
         $clinicStmt->execute([$clinicId]);
@@ -206,12 +207,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $dentistStmt->execute([$staffId, $clinicId]);
         $dentistName = $dentistStmt->fetchColumn();
 
-        if (!$clinicName || !$service || $service['amount'] === null || (float) $service['amount'] <= 0 || !$dentistName || !$appointmentDate || ($dateErrors !== false && ($dateErrors['warning_count'] || $dateErrors['error_count'])) || $appointmentDate->format('Y-m-d\TH:i') !== $dateInput || !$selectedTimeSlot || $appointmentDate->format('i') !== '00' || $appointmentDate <= new DateTimeImmutable() || (int) $service['duration'] < 1 || (int) $service['duration'] > 480) {
+        $chosenDateClosed = $appointmentDate ? patientPortalClinicIsClosed($pdo, $clinicId, $appointmentDate->format('Y-m-d')) : false;
+        if (!$clinicName || !$service || $service['amount'] === null || (float) $service['amount'] <= 0 || !$dentistName || !$appointmentDate || ($dateErrors !== false && ($dateErrors['warning_count'] || $dateErrors['error_count'])) || $appointmentDate->format('Y-m-d\TH:i') !== $dateInput || !$selectedTimeSlot || $chosenDateClosed || $appointmentDate <= new DateTimeImmutable() || (int) $service['duration'] < 1 || (int) $service['duration'] > 480) {
             $message = 'Choose an available clinic, service, date, and time slot. The service must have a positive online fee.';
             $messageType = 'error';
         } else {
             $excludeId = (int) ($_POST['appointment_id'] ?? 0);
-            $availability = patientAppointmentAvailability($pdo, $clinicId, $serviceId, $appointmentDate->format('Y-m'), $excludeId);
+            $availability = patientAppointmentAvailability($pdo, $clinicId, $serviceId, $appointmentDate->format('Y-m'), $excludeId, $staffId);
             $slot = null;
             foreach ($availability['slots'][$appointmentDate->format('Y-m-d')] ?? [] as $availableSlot) {
                 if ($availableSlot['start'] === $appointmentDate->format('H:i:s')) {
@@ -264,8 +266,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $dateInput = trim($_POST['appointment_date'] ?? '');
         $appointmentDate = DateTimeImmutable::createFromFormat('!Y-m-d\TH:i', $dateInput);
         $dateErrors = DateTimeImmutable::getLastErrors();
-        $timeSlots = patientPortalAppointmentTimeSlots();
-        $selectedTimeSlot = $appointmentDate ? ($timeSlots[$appointmentDate->format('H:00:00')] ?? null) : null;
+        $bookingPolicy = patientPortalClinicBookingPolicy($pdo, $clinicId);
+        $timeSlots = patientPortalAppointmentTimeSlots($bookingPolicy);
+        $selectedTimeSlot = $appointmentDate ? ($timeSlots[$appointmentDate->format('H:i:s')] ?? null) : null;
 
         $clinicStmt = $pdo->prepare("SELECT clinic_id FROM clinics WHERE clinic_id = ? AND status = 'approved' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
         $clinicStmt->execute([$clinicId]);
@@ -282,10 +285,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pendingPaymentStmt->execute([$appointmentId]);
         $pendingPayment = (bool) $pendingPaymentStmt->fetchColumn();
 
+        $existingVisitStmt = $pdo->prepare("SELECT appointment_date FROM appointments WHERE appointment_id = ? AND clinic_id = ? AND status = 'scheduled' LIMIT 1");
+        $existingVisitStmt->execute([$appointmentId, $clinicId]);
+        $existingVisit = $existingVisitStmt->fetchColumn();
+        $noticeHours = (int) $bookingPolicy['reschedule_notice_hours'];
+        $noticeBlocked = $existingVisit && $noticeHours > 0 && strtotime((string) $existingVisit) < time() + ($noticeHours * 3600);
+        $chosenDateClosed = $appointmentDate ? patientPortalClinicIsClosed($pdo, $clinicId, $appointmentDate->format('Y-m-d')) : false;
+
         if ($pendingPayment) {
             $message = 'This appointment cannot be rescheduled while its downpayment checkout is pending.';
             $messageType = 'error';
-        } elseif (!$clinicApproved || !$service || $service['amount'] === null || !$dentistValid || !$appointmentDate || ($dateErrors !== false && ($dateErrors['warning_count'] || $dateErrors['error_count'])) || $appointmentDate->format('Y-m-d\TH:i') !== $dateInput || !$selectedTimeSlot || $appointmentDate->format('i') !== '00' || $appointmentDate <= new DateTimeImmutable() || (int) $service['duration'] < 1 || (int) $service['duration'] > 480) {
+        } elseif ($noticeBlocked) {
+            $message = 'This clinic requires rescheduling at least ' . $noticeHours . ' hours before the visit.';
+            $messageType = 'error';
+        } elseif (!$clinicApproved || !$service || $service['amount'] === null || !$dentistValid || !$appointmentDate || ($dateErrors !== false && ($dateErrors['warning_count'] || $dateErrors['error_count'])) || $appointmentDate->format('Y-m-d\TH:i') !== $dateInput || !$selectedTimeSlot || $chosenDateClosed || $appointmentDate <= new DateTimeImmutable() || (int) $service['duration'] < 1 || (int) $service['duration'] > 480) {
             $message = 'Choose an approved clinic, available dentist, service, date, and time slot.';
             $messageType = 'error';
         } else {
@@ -328,19 +341,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $clinicPatientId = (int) $clinicPatientId;
                 }
 
-                $conflictStmt = $pdo->prepare("SELECT appointment_id FROM appointments WHERE clinic_id = ? AND staff_id = ? AND status IN ('scheduled', 'confirmed') AND appointment_date < ? AND COALESCE(appointment_end, DATE_ADD(appointment_date, INTERVAL 60 MINUTE)) > ? AND (? = 0 OR appointment_id <> ?) LIMIT 1");
-                $conflictStmt->execute([$clinicId, $staffId, $appointmentEnd->format('Y-m-d H:i:s'), $appointmentDate->format('Y-m-d H:i:s'), $appointmentId, $appointmentId]);
-                $dentistConflict = (bool) $conflictStmt->fetchColumn();
-
                 $patientConflictStmt = $pdo->prepare("SELECT appointment_id FROM appointments WHERE patient_id = ? AND status IN ('scheduled', 'confirmed') AND appointment_date < ? AND COALESCE(appointment_end, DATE_ADD(appointment_date, INTERVAL 60 MINUTE)) > ? AND (? = 0 OR appointment_id <> ?) LIMIT 1");
                 $patientConflictStmt->execute([$clinicPatientId, $appointmentEnd->format('Y-m-d H:i:s'), $appointmentDate->format('Y-m-d H:i:s'), $appointmentId, $appointmentId]);
                 $patientConflict = (bool) $patientConflictStmt->fetchColumn();
 
                 $slotAtCapacity = patientPortalAppointmentExceedsCapacity($pdo, $clinicId, $appointmentDate, $appointmentEnd, $appointmentId);
 
-                if ($dentistConflict || $patientConflict) {
+                if ($patientConflict) {
                     $pdo->rollBack();
-                    $message = 'That time overlaps another appointment. Choose a different time slot.';
+                    $message = 'You already have an appointment at that time. Choose a different time slot.';
                     $messageType = 'error';
                 } elseif ($slotAtCapacity) {
                     $pdo->rollBack();
@@ -408,7 +417,7 @@ if ($selectedClinicId > 0) {
     $dentistStmt = $pdo->prepare("SELECT cs.staff_id, au.name FROM clinic_staff cs INNER JOIN auth_users au ON au.id = cs.user_id WHERE cs.clinic_id = ? AND (cs.role = 'dentist' OR (cs.role = 'clinic_admin' AND cs.is_dentist = 1)) AND au.status = 'active' ORDER BY au.name");
     $dentistStmt->execute([$selectedClinicId]);
     $dentists = $dentistStmt->fetchAll();
-    if (!$selectedStaffId && $dentists) {
+    if (!$selectedStaffId && count($dentists) === 1) {
         $selectedStaffId = (int) $dentists[0]['staff_id'];
     }
 }
@@ -468,28 +477,33 @@ patientPortalStart($patient, 'Appointments', 'appointments');
                     <button class="button" type="submit"><i class="fas fa-lock"></i> Confirm and pay ₱<?php echo number_format($bookingReview['downpayment'], 2); ?></button>
                     <a class="button-link secondary" href="appointments.php?clinic_id=<?php echo (int) $bookingReview['clinic_id']; ?>">Back to calendar</a>
                 </form>
-                <p class="checkout-secure-note"><i class="fas fa-shield-alt"></i> Payment is processed securely by PayMongo.</p>
+                <p class="checkout-secure-note"><i class="fas fa-shield-alt"></i> <?php if (patientPortalPayMongoSecretKey()): ?>Payment is processed by PayMongo test checkout. Test payments do not charge real money.<?php else: ?>This server has no PayMongo test key, so Confirm and pay opens the local PayMongo test page. Enter passkey <strong>mingladent-test</strong>. It does not charge real money.<?php endif; ?></p>
             </aside>
         </div>
     <?php else: ?>
         <div class="booking-heading">
-            <div><h3>Book an appointment</h3><p>Choose your clinic, treatment, and a time that works for you. A dentist at the clinic will be assigned automatically.</p></div>
+            <div><h3>Book an appointment</h3><p>Choose the clinic, dentist, and service. Open slots follow that dentist's schedule and the clinic's remaining capacity.</p></div>
         </div>
         <form method="get" class="clinic-picker">
             <select name="clinic_id" required aria-label="Clinic"><option value="">Choose a clinic</option><?php foreach ($clinics as $clinic): ?><option value="<?php echo (int) $clinic['clinic_id']; ?>" <?php echo $selectedClinicId === (int) $clinic['clinic_id'] ? 'selected' : ''; ?>><?php echo patientPortalEscape($clinic['clinic_name']); ?></option><?php endforeach; ?></select>
             <button class="button secondary" type="submit"><i class="fas fa-hospital"></i> Choose clinic</button>
         </form>
         <?php if ($selectedClinicId > 0): ?>
-            <?php if (!$services || !$dentists): ?><p class="empty-state">This clinic needs published service fees and an active dentist before online booking is available.</p><?php else: ?>
+            <?php if (!$dentists): ?><p class="empty-state">No dentist is available at this clinic, so online booking is closed for now.</p><?php elseif (!$services): ?><p class="empty-state">This clinic needs an active service with a fee before online booking is available.</p><?php else: ?>
             <form method="post" class="appointment-booking-form" id="appointment-booking-form">
             <input type="hidden" name="csrf_token" value="<?php echo patientPortalEscape($csrfToken); ?>">
             <input type="hidden" name="action" value="<?php echo $rescheduleAppointment ? 'reschedule' : 'review_booking'; ?>">
             <input type="hidden" name="clinic_id" value="<?php echo $selectedClinicId; ?>">
             <input type="hidden" id="appointment_date" name="appointment_date" value="<?php echo patientPortalEscape($selectedAppointmentDate); ?>" required>
-            <input type="hidden" id="staff_id" name="staff_id" value="<?php echo $selectedStaffId; ?>">
             <input type="hidden" id="availability-exclude" value="<?php echo (int) ($rescheduleAppointment['appointment_id'] ?? 0); ?>">
             <?php if ($rescheduleAppointment): ?><input type="hidden" name="appointment_id" value="<?php echo (int) $rescheduleAppointment['appointment_id']; ?>"><p class="empty-state">Rescheduling appointment #<?php echo (int) $rescheduleAppointment['appointment_id']; ?></p><?php endif; ?>
             <div class="booking-selectors">
+                <?php if (count($dentists) === 1): ?>
+                    <input type="hidden" id="staff_id" name="staff_id" value="<?php echo (int) $dentists[0]['staff_id']; ?>">
+                    <p class="assigned-dentist">Dentist: <?php echo patientPortalEscape($dentists[0]['name']); ?></p>
+                <?php else: ?>
+                    <div class="form-field"><label for="staff_id">Dentist</label><select id="staff_id" name="staff_id" required><option value="">Choose a dentist</option><?php foreach ($dentists as $dentist): ?><option value="<?php echo (int) $dentist['staff_id']; ?>" <?php echo $selectedStaffId === (int) $dentist['staff_id'] ? 'selected' : ''; ?>><?php echo patientPortalEscape($dentist['name']); ?></option><?php endforeach; ?></select></div>
+                <?php endif; ?>
                 <div class="form-field"><label for="service_id">Dental service</label><select id="service_id" name="service_id" required><option value="">Choose a service</option><?php foreach ($services as $service): ?><option value="<?php echo (int) $service['service_id']; ?>" <?php echo $selectedServiceId === (int) $service['service_id'] ? 'selected' : ''; ?>><?php echo patientPortalEscape($service['service_name']); ?> | <?php echo (int) $service['duration']; ?> min | ₱<?php echo number_format((float) $service['amount'], 2); ?></option><?php endforeach; ?></select></div>
             </div>
             <div class="calendar-slots-layout" id="calendar-slots-layout" data-clinic="<?php echo $selectedClinicId; ?>">
@@ -557,7 +571,8 @@ patientPortalStart($patient, 'Appointments', 'appointments');
 .checkout-secure-note { margin: 12px 0 0; color: #7f8c8d; font-size: 10px; text-align: center; }
 .clinic-picker { display: flex; gap: 10px; align-items: end; margin-bottom: 22px; }
 .clinic-picker select { flex: 1; min-width: 0; min-height: 42px; padding: 10px 11px; border: 1px solid #d8dee6; border-radius: 6px; background: #fff; color: #2c3e50; font: inherit; font-size: 13px; }
-.booking-selectors { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-bottom: 22px; }
+.booking-selectors { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 22px; align-items: end; }
+.assigned-dentist { margin: 0; padding: 12px 14px; border: 1px solid #dce5f2; border-radius: 8px; background: #f7f9fd; color: #365991; font-size: 13px; font-weight: 600; }
 .calendar-slots-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(280px, .85fr); gap: 20px; align-items: stretch; }
 .calendar-panel, .time-slots-panel { min-width: 0; padding: 18px; border: 1px solid #e6eaf0; border-radius: 9px; background: #fbfcfe; }
 .calendar-header { display: grid; grid-template-columns: 38px 1fr 38px; align-items: center; gap: 8px; margin-bottom: 15px; }
@@ -676,11 +691,11 @@ patientPortalStart($patient, 'Appointments', 'appointments');
             label.textContent = slot.label;
             const dentist = document.createElement('span');
             dentist.className = 'time-slot-dentist';
-            dentist.textContent = slot.dentist_name ? `Dentist: ${slot.dentist_name}` : 'No dentist available';
+            dentist.textContent = slot.available ? `Dentist: ${slot.dentist_name}` : (slot.dentist_name ? 'Fully booked' : 'This dentist is not scheduled then');
             details.append(label, dentist);
             const remaining = document.createElement('span');
             remaining.className = 'time-slot-remaining';
-            remaining.textContent = `Available Slots: ${slot.remaining}`;
+            remaining.textContent = slot.available ? `${slot.remaining} of ${slot.capacity} open` : (slot.remaining === 0 && slot.dentist_name ? 'Full' : 'Unavailable');
             button.append(details, remaining);
             if (button.classList.contains('selected') && slot.available) {
                 staffSelect.value = String(slot.staff_id);
@@ -706,7 +721,7 @@ patientPortalStart($patient, 'Appointments', 'appointments');
         const today = availability
             ? availability.today
             : `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-        const filtersReady = serviceSelect.value && availability && availability.ready;
+        const filtersReady = serviceSelect.value && staffSelect.value && availability && availability.ready;
 
         for (let spacer = 0; spacer < firstWeekday; spacer++) {
             const emptyCell = document.createElement('span');
@@ -737,8 +752,12 @@ patientPortalStart($patient, 'Appointments', 'appointments');
             calendarDays.append(button);
         }
 
-        if (!filtersReady) {
+        if (!staffSelect.value) {
+            calendarStatus.textContent = 'Choose a dentist to view available dates.';
+        } else if (!serviceSelect.value) {
             calendarStatus.textContent = 'Choose a dental service to view available dates.';
+        } else if (!filtersReady) {
+            calendarStatus.textContent = availability && availability.message ? availability.message : 'Choose a dentist and service to view available dates.';
         } else {
             calendarStatus.textContent = 'Green dates have openings; red dates are fully booked.';
         }
@@ -747,7 +766,7 @@ patientPortalStart($patient, 'Appointments', 'appointments');
     async function updateCalendar() {
         renderCalendar();
         const currentRequest = ++requestId;
-        if (!serviceSelect.value) {
+        if (!serviceSelect.value || !staffSelect.value) {
             availability = null;
             renderCalendar();
             renderSlots();
@@ -759,6 +778,7 @@ patientPortalStart($patient, 'Appointments', 'appointments');
             availability: '1',
             clinic_id: clinicId,
             service_id: serviceSelect.value,
+            staff_id: staffSelect.value,
             month: `${month.getFullYear()}-${pad(month.getMonth() + 1)}`,
             exclude: excludeId
         });
@@ -770,7 +790,7 @@ patientPortalStart($patient, 'Appointments', 'appointments');
             availability = result;
             renderCalendar();
             renderSlots();
-            if (!result.ready) calendarStatus.textContent = 'Availability could not be loaded for these selections.';
+            if (!result.ready) calendarStatus.textContent = result.message || 'No dentist is available for this selection.';
         } catch (error) {
             if (currentRequest !== requestId) return;
             availability = null;
@@ -791,9 +811,15 @@ patientPortalStart($patient, 'Appointments', 'appointments');
     serviceSelect.addEventListener('change', () => {
         selectedDay = '';
         appointmentDate.value = '';
-        staffSelect.value = '';
         updateCalendar();
     });
+    if (staffSelect.tagName === 'SELECT') {
+        staffSelect.addEventListener('change', () => {
+            selectedDay = '';
+            appointmentDate.value = '';
+            updateCalendar();
+        });
+    }
     document.getElementById('appointment-booking-form').addEventListener('submit', (event) => {
         if (!serviceSelect.value || !appointmentDate.value || !staffSelect.value) {
             event.preventDefault();
@@ -808,20 +834,28 @@ patientPortalStart($patient, 'Appointments', 'appointments');
 </script>
 
 <section class="card">
-    <h3>Your appointments</h3>
+    <div class="section-head"><div><h3>Your appointments</h3><p>Cancel or reschedule is available for upcoming visits that are still scheduled.</p></div></div>
     <?php if (!$appointments): ?><p class="empty-state">No appointments yet. Browse clinics to book a visit.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Date and time</th><th>Clinic</th><th>Service</th><th>Dentist</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+    <div class="table-wrap"><table class="patient-table"><thead><tr><th>Date</th><th>Time</th><th>Clinic</th><th>Service</th><th>Dentist</th><th>Status</th><th>Actions</th></tr></thead><tbody>
     <?php foreach ($appointments as $appointment): ?>
-        <tr><td><?php echo patientPortalEscape(date('M j, Y g:i A', strtotime($appointment['appointment_date']))); ?></td><td><?php echo patientPortalEscape($appointment['clinic_name']); ?></td><td><?php echo patientPortalEscape($appointment['service_name'] ?: 'Visit'); ?></td><td><?php echo patientPortalEscape($appointment['dentist_name'] ?: 'Not assigned'); ?></td><td><span class="badge <?php echo patientPortalEscape($appointment['status']); ?>"><?php echo patientPortalEscape($appointment['status']); ?></span></td><td>
+        <tr>
+            <td><?php echo patientPortalEscape(date('M j, Y', strtotime($appointment['appointment_date']))); ?></td>
+            <td><?php echo patientPortalEscape(date('g:i A', strtotime($appointment['appointment_date']))); ?></td>
+            <td><?php echo patientPortalEscape($appointment['clinic_name']); ?></td>
+            <td><?php echo patientPortalEscape($appointment['service_name'] ?: 'Visit'); ?></td>
+            <td><?php echo patientPortalEscape($appointment['dentist_name'] ?: 'Not assigned'); ?></td>
+            <td><span class="badge <?php echo patientPortalEscape($appointment['status']); ?>"><?php echo patientPortalEscape($appointment['status']); ?></span></td>
+            <td>
         <?php if ($appointment['status'] === 'scheduled' && strtotime($appointment['appointment_date']) > time() && $appointment['downpayment_pending']): ?>
         <span class="payment-pending-label">Downpayment checkout pending</span>
         <?php elseif ($appointment['status'] === 'scheduled' && strtotime($appointment['appointment_date']) > time()): ?>
-        <div class="actions">
-            <form method="post"><input type="hidden" name="csrf_token" value="<?php echo patientPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="cancel"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><button class="button danger" type="submit">Cancel</button></form>
+        <div class="row-actions">
             <a class="button-link secondary" href="appointments.php?clinic_id=<?php echo (int) $appointment['clinic_id']; ?>&reschedule=<?php echo (int) $appointment['appointment_id']; ?>">Reschedule</a>
+            <form method="post"><input type="hidden" name="csrf_token" value="<?php echo patientPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="cancel"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><button class="button danger" type="submit">Cancel</button></form>
         </div>
-        <?php else: ?>- <?php endif; ?>
-        </td></tr>
+        <?php else: ?>—<?php endif; ?>
+            </td>
+        </tr>
     <?php endforeach; ?>
     </tbody></table></div>
     <?php endif; ?>

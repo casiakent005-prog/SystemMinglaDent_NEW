@@ -1,0 +1,333 @@
+body.system-admin {
+    background: #eef3f8;
+}
+
+body.system-admin .main-content {
+    padding: 24px 28px 36px;
+}
+
+body.system-admin .top-bar {
+    margin-bottom: 20px;
+    border: 1px solid #e6edf5;
+    box-shadow: none;
+}
+
+body.system-admin .card,
+body.system-admin .stat-card {
+    border: 1px solid #e6edf5;
+    border-radius: 12px;
+    box-shadow: none;
+}
+
+body.system-admin .card {
+    padding: 20px 22px;
+}
+
+body.system-admin .card .content-grid,
+body.system-admin .card .chart-grid {
+    margin-bottom: 0;
+}
+
+body.system-admin .section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+body.system-admin .section-head h3,
+body.system-admin .card > h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+body.system-admin .section-head p,
+body.system-admin .section-note {
+    margin: 4px 0 0;
+    color: #7f8c8d;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+body.system-admin .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+body.system-admin .filter-bar .form-field {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+body.system-admin .filter-actions {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+body.system-admin .table-wrap {
+    border: 1px solid #e6edf5;
+    border-radius: 10px;
+}
+
+body.system-admin .admin-table {
+    min-width: 860px;
+}
+
+body.system-admin .admin-table th,
+body.system-admin .admin-table td {
+    padding: 12px 14px;
+    vertical-align: middle;
+}
+
+body.system-admin .admin-table th {
+    letter-spacing: .04em;
+    white-space: nowrap;
+}
+
+body.system-admin .admin-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+body.system-admin .admin-table .col-id,
+body.system-admin .admin-table .col-date,
+body.system-admin .admin-table .col-status {
+    white-space: nowrap;
+}
+
+body.system-admin .admin-table .col-actions {
+    width: 1%;
+    white-space: nowrap;
+}
+
+body.system-admin .clinic-name {
+    display: block;
+    color: #243447;
+    font-weight: 700;
+}
+
+body.system-admin .muted {
+    display: block;
+    margin-top: 3px;
+    color: #7f8c8d;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+body.system-admin .status-stack {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+body.system-admin .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+}
+
+body.system-admin .row-actions .button,
+body.system-admin .row-actions .button-link {
+    min-height: 32px;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
+body.system-admin .detail-row > td {
+    padding: 0;
+    background: #f7f9fc;
+}
+
+body.system-admin .detail-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr);
+    gap: 22px;
+    padding: 18px;
+}
+
+body.system-admin .detail-panel h4 {
+    margin: 16px 0 8px;
+    font-size: 13px;
+}
+
+body.system-admin .detail-panel p,
+body.system-admin .detail-panel li {
+    margin: 0 0 8px;
+    color: #40536a;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+body.system-admin .pager {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 14px;
+    color: #52657c;
+    font-size: 13px;
+}
+
+body.system-admin .pager-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+body.system-admin .pager-links a,
+body.system-admin .pager-links span {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0 8px;
+    border: 1px solid #e6edf5;
+    border-radius: 6px;
+    background: #fff;
+    color: #40536a;
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+body.system-admin .pager-links .current {
+    border-color: #6784c8;
+    background: #6784c8;
+    color: #fff;
+}
+
+body.system-admin .badge.scheduled,
+body.system-admin .badge.confirmed {
+    background: #e8eef9;
+    color: #34508a;
+}
+
+body.system-admin .badge.hidden,
+body.system-admin .badge.pending,
+body.system-admin .badge.needs_revision {
+    background: #fff3cd;
+    color: #856404;
+}
+
+body.system-admin .badge.under_review {
+    background: #e8eef9;
+    color: #34508a;
+}
+
+body.system-admin .badge.rejected,
+body.system-admin .badge.suspended {
+    background: #f8d7da;
+    color: #9f3028;
+}
+
+body.system-admin .badge.approved,
+body.system-admin .badge.published {
+    background: #e8f5e9;
+    color: #237a3b;
+}
+
+body.system-admin .chart-grid {
+    grid-template-columns: minmax(0, 1.4fr) minmax(240px, .8fr) minmax(240px, .8fr);
+}
+
+body.system-admin .profile-hero {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    margin-bottom: 20px;
+    padding: 24px;
+    border-radius: 12px;
+    background: #6784c8;
+    color: #fff;
+}
+
+body.system-admin .profile-avatar {
+    display: grid;
+    width: 72px;
+    height: 72px;
+    flex: 0 0 72px;
+    place-items: center;
+    border: 2px solid rgba(255, 255, 255, .7);
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .18);
+    font-size: 28px;
+    font-weight: 700;
+}
+
+body.system-admin .profile-hero h3 {
+    margin: 0 0 6px;
+    color: #fff;
+    font-size: 22px;
+}
+
+body.system-admin .profile-hero p {
+    margin: 0;
+    color: rgba(255, 255, 255, .88);
+    font-size: 14px;
+}
+
+body.system-admin .profile-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    margin-bottom: 20px;
+}
+
+body.system-admin .profile-split .card {
+    margin-bottom: 0;
+}
+
+body.system-admin .account-list {
+    display: grid;
+    gap: 14px;
+    margin: 0;
+}
+
+body.system-admin .account-list div {
+    padding-bottom: 12px;
+    border-bottom: 1px solid #eef2f6;
+}
+
+body.system-admin .account-list dt {
+    margin-bottom: 4px;
+    color: #7f8c8d;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .04em;
+    text-transform: uppercase;
+}
+
+body.system-admin .account-list dd {
+    margin: 0;
+    color: #2c3e50;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+    body.system-admin .chart-grid,
+    body.system-admin .detail-panel,
+    body.system-admin .profile-split {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 720px) {
+    body.system-admin .main-content {
+        padding: 16px 12px 28px;
+    }
+
+    body.system-admin .pager {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+}

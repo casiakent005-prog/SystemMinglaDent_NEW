@@ -82,30 +82,28 @@ systemAdminStart($admin, 'Profile', 'profile');
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
-<section class="card" style="background: linear-gradient(120deg, #6784c8, #43617f); color: white; padding: 28px; margin-bottom: 20px;">
-    <div style="display: flex; align-items: center; gap: 20px;">
-        <div style="width: 76px; height: 76px; flex: 0 0 76px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,0.2); border: 2px solid rgba(255,255,255,0.7); font-size: 30px; font-weight: 700;" aria-hidden="true"><?php echo $initial; ?></div>
-        <div>
-            <h1 style="font-size: 24px; margin: 0 0 6px; overflow-wrap: anywhere;"><?php echo $formatValue($admin['name']); ?></h1>
-            <p style="margin: 0; color: rgba(255,255,255,0.85); font-size: 14px;">System Admin account | <?php echo $formatValue($admin['email']); ?></p>
-        </div>
+<section class="profile-hero">
+    <div class="profile-avatar" aria-hidden="true"><?php echo clinicPortalEscape($initial); ?></div>
+    <div>
+        <h3><?php echo $formatValue($admin['name']); ?></h3>
+        <p>System Admin · <?php echo $formatValue($admin['email']); ?></p>
     </div>
 </section>
 
-<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-bottom: 20px;">
+<div class="profile-split">
     <section class="card">
-        <h3 style="margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #ecf0f1;"><i class="fas fa-user-shield" style="color: #6784c8; margin-right: 8px;"></i> Account Information</h3>
-        <dl style="display: grid; gap: 16px;">
-            <div><dt style="color: #7f8c8d; font-size: 12px; font-weight: 600; margin-bottom: 5px; text-transform: uppercase;">Account ID</dt><dd style="color: #2c3e50; font-size: 14px; font-weight: 500; margin: 0;"><?php echo $formatValue($admin['user_id']); ?></dd></div>
-            <div><dt style="color: #7f8c8d; font-size: 12px; font-weight: 600; margin-bottom: 5px; text-transform: uppercase;">Full name</dt><dd style="color: #2c3e50; font-size: 14px; font-weight: 500; margin: 0;"><?php echo $formatValue($admin['name']); ?></dd></div>
-            <div><dt style="color: #7f8c8d; font-size: 12px; font-weight: 600; margin-bottom: 5px; text-transform: uppercase;">Email address</dt><dd style="color: #2c3e50; font-size: 14px; font-weight: 500; margin: 0;"><?php echo $formatValue($admin['email']); ?></dd></div>
-            <div><dt style="color: #7f8c8d; font-size: 12px; font-weight: 600; margin-bottom: 5px; text-transform: uppercase;">Access role</dt><dd style="color: #2c3e50; font-size: 14px; font-weight: 500; margin: 0;">System Admin</dd></div>
-            <div><dt style="color: #7f8c8d; font-size: 12px; font-weight: 600; margin-bottom: 5px; text-transform: uppercase;">Account status</dt><dd style="margin: 0;"><span class="badge <?php echo clinicPortalEscape($admin['status']); ?>"><?php echo $formatValue($admin['status']); ?></span></dd></div>
+        <div class="section-head"><div><h3>Account information</h3></div></div>
+        <dl class="account-list">
+            <div><dt>Account ID</dt><dd><?php echo $formatValue($admin['user_id']); ?></dd></div>
+            <div><dt>Full name</dt><dd><?php echo $formatValue($admin['name']); ?></dd></div>
+            <div><dt>Email address</dt><dd><?php echo $formatValue($admin['email']); ?></dd></div>
+            <div><dt>Access role</dt><dd>System Admin</dd></div>
+            <div><dt>Account status</dt><dd><span class="badge <?php echo clinicPortalEscape($admin['status']); ?>"><?php echo $formatValue($admin['status']); ?></span></dd></div>
         </dl>
     </section>
 
     <section class="card">
-        <h3 style="margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #ecf0f1;"><i class="fas fa-edit" style="color: #6784c8; margin-right: 8px;"></i> Update Profile</h3>
+        <div class="section-head"><div><h3>Update profile</h3></div></div>
         <form method="post" class="form-grid">
             <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
             <input type="hidden" name="action" value="update_profile">
@@ -117,7 +115,7 @@ systemAdminStart($admin, 'Profile', 'profile');
 </div>
 
 <section class="card">
-    <h3 style="margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #ecf0f1;"><i class="fas fa-lock" style="color: #6784c8; margin-right: 8px;"></i> Change Password</h3>
+    <div class="section-head"><div><h3>Change password</h3><p>Use at least 8 characters.</p></div></div>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
         <input type="hidden" name="action" value="change_password">

@@ -69,16 +69,16 @@ systemAdminStart($admin, 'Reports', 'reports');
 ?>
 
 <section class="card">
-    <form method="get" class="actions">
+    <div class="section-head"><div><h3>Date range</h3><p>Appointment totals below use this range. Clinic and user totals are current.</p></div></div>
+    <form method="get" class="filter-bar">
         <div class="form-field"><label for="from">From</label><input id="from" name="from" type="date" value="<?php echo clinicPortalEscape($startDate->format('Y-m-d')); ?>" required></div>
         <div class="form-field"><label for="to">To</label><input id="to" name="to" type="date" value="<?php echo clinicPortalEscape($endDate->format('Y-m-d')); ?>" required></div>
-        <button class="button" type="submit"><i class="fas fa-filter"></i> Apply Date Range</button>
-        <a class="button secondary" href="reports.php">Reset</a>
+        <div class="filter-actions"><button class="button" type="submit"><i class="fas fa-filter"></i> Apply</button><a class="button secondary" href="reports.php">Reset</a></div>
     </form>
 </section>
 
 <section class="card">
-    <h3>A. Clinic Reports</h3>
+    <div class="section-head"><div><h3>Clinics</h3></div></div>
     <div class="content-grid">
         <div class="stat-card"><div><strong><?php echo $clinicReports['total']; ?></strong><span>Total Clinics</span></div><i class="fas fa-hospital"></i></div>
         <div class="stat-card"><div><strong><?php echo $clinicReports['approved']; ?></strong><span>Approved</span></div><i class="fas fa-check-circle"></i></div>
@@ -89,7 +89,7 @@ systemAdminStart($admin, 'Reports', 'reports');
 </section>
 
 <section class="card">
-    <h3>B. User Reports</h3>
+    <div class="section-head"><div><h3>Users</h3></div></div>
     <div class="content-grid">
         <div class="stat-card"><div><strong><?php echo $userReports['total_patients']; ?></strong><span>Total Patients</span></div><i class="fas fa-user"></i></div>
         <div class="stat-card"><div><strong><?php echo $userReports['total_dentists']; ?></strong><span>Total Dentists</span></div><i class="fas fa-tooth"></i></div>
@@ -99,8 +99,7 @@ systemAdminStart($admin, 'Reports', 'reports');
 </section>
 
 <section class="card">
-    <h3>C. Appointment Reports (<?php echo clinicPortalEscape($startDate->format('M j, Y')); ?> - <?php echo clinicPortalEscape($endDate->format('M j, Y')); ?>)</h3>
-    <p>Returning patients had a previous completed visit at the same clinic before at least one completed visit in this date range.</p>
+    <div class="section-head"><div><h3>Appointments</h3><p><?php echo clinicPortalEscape($startDate->format('M j, Y')); ?> – <?php echo clinicPortalEscape($endDate->format('M j, Y')); ?>. Returning patients had a previous completed visit at the same clinic.</p></div></div>
     <div class="content-grid">
         <div class="stat-card"><div><strong><?php echo $appointmentReports['total']; ?></strong><span>Total Appointments</span></div><i class="fas fa-calendar-check"></i></div>
         <div class="stat-card"><div><strong><?php echo $appointmentReports['scheduled']; ?></strong><span>Scheduled</span></div><i class="fas fa-clock"></i></div>
@@ -112,7 +111,7 @@ systemAdminStart($admin, 'Reports', 'reports');
 </section>
 
 <section class="card">
-    <h3>D. Marketplace Reports</h3>
+    <div class="section-head"><div><h3>Marketplace</h3></div></div>
     <div class="content-grid">
         <div class="stat-card"><div><strong><?php echo $marketplaceReports['published']; ?></strong><span>Published Listings</span></div><i class="fas fa-globe"></i></div>
         <div class="stat-card"><div><strong><?php echo $marketplaceReports['unpublished']; ?></strong><span>Unpublished Listings</span></div><i class="fas fa-eye-slash"></i></div>

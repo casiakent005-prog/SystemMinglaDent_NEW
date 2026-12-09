@@ -4,6 +4,7 @@ require_once 'layout.php';
 
 $context = clinicAdminContext();
 $clinicId = (int) $context['clinic_id'];
+clinicAdminEnsureScheduleTables($pdo);
 $message = '';
 $messageType = 'success';
 
@@ -56,6 +57,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $stmt->execute([$scheduleId, $clinicId]);
         clinicPortalAudit($pdo, (int) $context['user_id'], $clinicId, 'clinic_admin.schedule_deleted', 'schedule', $scheduleId);
         $message = 'Schedule deleted.';
+    } elseif ($action === 'save_hours' && $clinicId > 0) {
+        $hours = trim($_POST['operating_hours'] ?? '');
+        if (mb_strlen($hours) > 255) {
+            $message = 'Operating hours must be 255 characters or fewer.';
+            $messageType = 'error';
+        } else {
+            $stmt = $pdo->prepare('UPDATE clinics SET operating_hours = ? WHERE clinic_id = ?');
+            $stmt->execute([$hours !== '' ? $hours : null, $clinicId]);
+            clinicPortalAudit($pdo, (int) $context['user_id'], $clinicId, 'clinic_admin.hours_updated', 'clinic', $clinicId);
+            $message = 'Public operating hours saved.';
+        }
+    } elseif ($action === 'add_closure' && $clinicId > 0) {
+        $closureDate = trim($_POST['closure_date'] ?? '');
+        $note = trim($_POST['note'] ?? '');
+        $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $closureDate);
+        if (!$parsed || $parsed->format('Y-m-d') !== $closureDate || mb_strlen($note) > 255) {
+            $message = 'Choose a valid holiday date.';
+            $messageType = 'error';
+        } else {
+            $stmt = $pdo->prepare('INSERT INTO clinic_closures (clinic_id, closure_date, note) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE note = VALUES(note)');
+            $stmt->execute([$clinicId, $closureDate, $note !== '' ? $note : null]);
+            clinicPortalAudit($pdo, (int) $context['user_id'], $clinicId, 'clinic_admin.closure_saved', 'clinic', $clinicId);
+            $message = 'Holiday saved. Patients cannot book that date.';
+        }
+    } elseif ($action === 'delete_closure' && $clinicId > 0) {
+        $closureDate = trim($_POST['closure_date'] ?? '');
+        $stmt = $pdo->prepare('DELETE FROM clinic_closures WHERE clinic_id = ? AND closure_date = ?');
+        $stmt->execute([$clinicId, $closureDate]);
+        $message = 'Holiday removed.';
     }
 }
 
@@ -74,13 +104,51 @@ if ($selectedDentistId > 0) {
 
 $days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 $csrfToken = clinicAdminCsrfToken();
+$hoursStmt = $pdo->prepare('SELECT operating_hours FROM clinics WHERE clinic_id = ?');
+$hoursStmt->execute([$clinicId]);
+$operatingHours = (string) $hoursStmt->fetchColumn();
+$closureStmt = $pdo->prepare('SELECT closure_date, note FROM clinic_closures WHERE clinic_id = ? AND closure_date >= CURDATE() ORDER BY closure_date LIMIT 30');
+$closureStmt->execute([$clinicId]);
+$closures = $closureStmt->fetchAll();
 
-clinicAdminStart($context, 'Dentist Schedules', 'schedules');
+clinicAdminStart($context, 'Operating Hours', 'schedules');
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo htmlspecialchars($message, ENT_QUOTES, 'UTF-8'); ?></div><?php endif; ?>
 
 <section class="card">
-    <h3>Dentist Schedules</h3>
+    <div class="section-head"><div><h3>Public operating hours</h3><p>Shown on the clinic listing. Bookable times also follow each dentist's schedule.</p></div></div>
+    <form method="post" class="form-grid">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+        <input type="hidden" name="action" value="save_hours">
+        <div class="form-field full"><label for="operating_hours">Opening days and hours</label><input id="operating_hours" name="operating_hours" maxlength="255" value="<?php echo htmlspecialchars($operatingHours, ENT_QUOTES, 'UTF-8'); ?>" placeholder="Mon-Fri 8:00 AM-5:00 PM; Sat 8:00 AM-12:00 PM"></div>
+        <div class="form-field full"><button class="button" type="submit">Save hours</button></div>
+    </form>
+</section>
+
+<section class="card">
+    <div class="section-head"><div><h3>Holiday closures</h3><p>Closed dates are removed from patient booking.</p></div></div>
+    <form method="post" class="filter-bar">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+        <input type="hidden" name="action" value="add_closure">
+        <div class="form-field"><label for="closure_date">Date</label><input id="closure_date" name="closure_date" type="date" required></div>
+        <div class="form-field"><label for="note">Note</label><input id="note" name="note" maxlength="255" placeholder="Holiday"></div>
+        <button class="button" type="submit">Add closure</button>
+    </form>
+    <?php if (!$closures): ?><p class="empty-state">No upcoming closures.</p><?php else: ?>
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Note</th><th></th></tr></thead><tbody>
+        <?php foreach ($closures as $closure): ?>
+        <tr>
+            <td><?php echo htmlspecialchars($closure['closure_date'], ENT_QUOTES, 'UTF-8'); ?></td>
+            <td><?php echo htmlspecialchars($closure['note'] ?: 'Closed', ENT_QUOTES, 'UTF-8'); ?></td>
+            <td><form method="post"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>"><input type="hidden" name="action" value="delete_closure"><input type="hidden" name="closure_date" value="<?php echo htmlspecialchars($closure['closure_date'], ENT_QUOTES, 'UTF-8'); ?>"><button class="button danger" type="submit">Remove</button></form></td>
+        </tr>
+        <?php endforeach; ?>
+    </tbody></table></div>
+    <?php endif; ?>
+</section>
+
+<section class="card">
+    <div class="section-head"><div><h3>Dentist availability</h3><p>Breaks and days off are checked when a patient books.</p></div></div>
     <form method="get" class="form-grid" style="grid-template-columns: 1fr auto; gap: 10px; margin-bottom: 20px;">
         <div class="form-field"><label for="dentist">Select dentist</label><select id="dentist" name="dentist"><option value="">Choose a dentist</option><?php foreach ($dentists as $dentist): ?><option value="<?php echo (int) $dentist['staff_id']; ?>" <?php echo $selectedDentistId === (int) $dentist['staff_id'] ? 'selected' : ''; ?>><?php echo htmlspecialchars($dentist['name'], ENT_QUOTES, 'UTF-8'); ?></option><?php endforeach; ?></select></div>
         <div class="form-field" style="display: flex; align-items: flex-end;"><button class="button" type="submit">View Schedule</button></div>
@@ -89,7 +157,7 @@ clinicAdminStart($context, 'Dentist Schedules', 'schedules');
 
 <?php if ($selectedDentistId > 0): ?>
 <section class="card">
-    <h3>Add/Edit Schedule</h3>
+    <div class="section-head"><div><h3>Set a day</h3></div></div>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
         <input type="hidden" name="action" value="save_schedule">
@@ -105,7 +173,7 @@ clinicAdminStart($context, 'Dentist Schedules', 'schedules');
 </section>
 
 <section class="card">
-    <h3>Current Schedule</h3>
+    <div class="section-head"><div><h3>Weekly schedule</h3></div></div>
     <?php if (!$schedules): ?><p class="empty-state">No schedule set for this dentist yet.</p><?php else: ?>
     <div class="table-wrap"><table><thead><tr><th>Day</th><th>Start</th><th>End</th><th>Break</th><th>Status</th><th>Actions</th></tr></thead><tbody>
     <?php foreach ($schedules as $schedule): ?>

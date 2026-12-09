@@ -75,10 +75,14 @@ try {
         'reviewed_at' => 'DATETIME NULL', 'reviewed_by' => 'INT NULL', 'rejection_reason' => 'TEXT NULL',
     ]);
     $statusType = registrationColumns($pdo, 'clinics')['status']['Type'];
-    if (str_starts_with($statusType, 'enum(') && !str_contains($statusType, "'suspended'")) {
-        // Preserve any installation-specific enum values.
-        $expanded = substr($statusType, 0, -1) . ",'suspended')";
-        $pdo->exec("ALTER TABLE clinics MODIFY status $expanded NOT NULL DEFAULT 'pending'");
+    if (str_starts_with($statusType, 'enum(')) {
+        $missing = array_filter(['suspended', 'under_review', 'needs_revision'], static fn (string $value): bool => !str_contains($statusType, "'" . $value . "'"));
+        if ($missing) {
+            preg_match_all("/'([^']+)'/", $statusType, $matches);
+            $values = array_values(array_unique(array_merge($matches[1], ['pending', 'under_review', 'needs_revision', 'approved', 'rejected', 'suspended'])));
+            $enum = implode(',', array_map(static fn (string $value): string => "'" . str_replace("'", '', $value) . "'", $values));
+            $pdo->exec("ALTER TABLE clinics MODIFY status ENUM($enum) NOT NULL DEFAULT 'pending'");
+        }
     }
     registrationAddColumns($pdo, 'clinic_staff', ['is_dentist' => 'TINYINT(1) NOT NULL DEFAULT 0']);
     // One account belongs to one clinic, matching existing login and portal assumptions.

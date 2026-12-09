@@ -25,7 +25,7 @@ clinicAdminStart($context, 'Admin Profile', 'profile');
         <div style="width: 76px; height: 76px; flex: 0 0 76px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,0.2); border: 2px solid rgba(255,255,255,0.7); font-size: 30px; font-weight: 700;" aria-hidden="true"><?php echo $initial; ?></div>
         <div>
             <h1 style="font-size: 24px; margin: 0 0 6px; overflow-wrap: anywhere;"><?php echo $formatValue($context['name']); ?></h1>
-            <p style="margin: 0; color: rgba(255,255,255,0.85); font-size: 14px;"><?php echo ucfirst($formatValue($context['portal_role'])); ?> account | <?php echo $formatValue($context['email']); ?></p>
+            <p style="margin: 0; color: rgba(255,255,255,0.85); font-size: 14px;"><?php echo !empty($context['is_dentist']) ? 'Clinic Admin and Dentist' : 'Clinic Admin'; ?> | <?php echo $formatValue($context['email']); ?></p>
         </div>
     </div>
 </section>

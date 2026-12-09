@@ -1,0 +1,324 @@
+body.assistant-portal {
+    background: #eef3f8;
+}
+
+body.assistant-portal .main-content {
+    padding: 24px 28px 36px;
+}
+
+body.assistant-portal .top-bar {
+    margin-bottom: 20px;
+    border: 1px solid #e6edf5;
+    box-shadow: none;
+}
+
+body.assistant-portal .card,
+body.assistant-portal .stat-card {
+    border: 1px solid #e6edf5;
+    border-radius: 12px;
+    box-shadow: none;
+}
+
+body.assistant-portal .card {
+    padding: 20px 22px;
+    margin-bottom: 18px;
+}
+
+body.assistant-portal .section-head,
+body.assistant-portal .week-nav {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+body.assistant-portal .section-head h3,
+body.assistant-portal .week-nav h3,
+body.assistant-portal .card > h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+body.assistant-portal .section-head p,
+body.assistant-portal .section-note,
+body.assistant-portal .section-hint {
+    margin: 4px 0 0;
+    color: #7f8c8d;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+body.assistant-portal .filter-bar,
+body.assistant-portal .card > form.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+body.assistant-portal .filter-bar .form-field,
+body.assistant-portal .card > form.actions .form-field {
+    flex: 1 1 180px;
+    min-width: 0;
+    margin: 0;
+}
+
+body.assistant-portal .table-wrap {
+    border: 1px solid #e6edf5;
+    border-radius: 10px;
+    overflow: auto;
+}
+
+body.assistant-portal .admin-table,
+body.assistant-portal .table-wrap table {
+    width: 100%;
+    min-width: 720px;
+    border-collapse: collapse;
+}
+
+body.assistant-portal .table-wrap th,
+body.assistant-portal .table-wrap td {
+    padding: 12px 14px;
+    vertical-align: middle;
+    text-align: left;
+}
+
+body.assistant-portal .table-wrap th {
+    letter-spacing: .04em;
+    white-space: nowrap;
+}
+
+body.assistant-portal .table-wrap tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+body.assistant-portal .row-actions,
+body.assistant-portal td .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+body.assistant-portal td .actions select {
+    min-width: 130px;
+}
+
+body.assistant-portal .clinic-name {
+    display: block;
+    color: #243447;
+    font-weight: 700;
+}
+
+body.assistant-portal .muted,
+body.assistant-portal .payment-subtext {
+    display: block;
+    margin-top: 3px;
+    color: #7f8c8d;
+    font-size: 12px;
+}
+
+body.assistant-portal .content-grid,
+body.assistant-portal .chart-grid,
+body.assistant-portal .payment-stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 18px;
+}
+
+body.assistant-portal .chart-container {
+    height: 240px;
+}
+
+body.assistant-portal .badge.pending {
+    background: #fff3cd;
+    color: #856404;
+}
+
+body.assistant-portal .badge.read,
+body.assistant-portal .badge.confirmed,
+body.assistant-portal .badge.scheduled {
+    background: #e8eef9;
+    color: #34508a;
+}
+
+body.assistant-portal .badge.replied,
+body.assistant-portal .badge.completed,
+body.assistant-portal .badge.paid,
+body.assistant-portal .badge.active {
+    background: #e8f5e9;
+    color: #237a3b;
+}
+
+body.assistant-portal .badge.cancelled,
+body.assistant-portal .badge.no-show {
+    background: #f8d7da;
+    color: #9f3028;
+}
+
+body.assistant-portal .payments-intro {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 18px;
+    padding: 22px 24px;
+    border: 1px solid #e6edf5;
+    border-radius: 12px;
+    background: #fff;
+}
+
+body.assistant-portal .payments-intro h3 {
+    margin: 0 0 6px;
+    font-size: 18px;
+}
+
+body.assistant-portal .payments-intro p {
+    margin: 0;
+    color: #708198;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+body.assistant-portal .payments-intro-icon,
+body.assistant-portal .payment-stat i {
+    display: grid;
+    place-items: center;
+    border-radius: 12px;
+    background: #e8eef9;
+    color: #5879b8;
+}
+
+body.assistant-portal .payments-intro-icon {
+    width: 52px;
+    height: 52px;
+    font-size: 20px;
+}
+
+body.assistant-portal .payment-stat {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 20px;
+    border: 1px solid #e6edf5;
+    border-radius: 12px;
+    background: #fff;
+}
+
+body.assistant-portal .payment-stat span {
+    display: block;
+    margin-bottom: 6px;
+    color: #728198;
+    font-size: 12px;
+}
+
+body.assistant-portal .payment-stat strong {
+    color: #2c3e50;
+    font-size: 22px;
+}
+
+body.assistant-portal .payment-stat i {
+    width: 42px;
+    height: 42px;
+}
+
+body.assistant-portal .payment-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(220px, .75fr);
+    gap: 22px;
+}
+
+body.assistant-portal .payment-side-note {
+    padding: 18px;
+    border: 1px solid #e3eaf5;
+    border-radius: 10px;
+    background: #f7f9fd;
+}
+
+body.assistant-portal .payment-side-note h4 {
+    margin: 0 0 12px;
+    font-size: 14px;
+}
+
+body.assistant-portal .payment-steps {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+body.assistant-portal .payment-steps li {
+    display: grid;
+    grid-template-columns: 22px 1fr;
+    gap: 8px;
+    color: #69798f;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+body.assistant-portal .payment-warning,
+body.assistant-portal .invoice-balance {
+    color: #758398;
+    font-size: 12px;
+    line-height: 1.55;
+}
+
+body.assistant-portal .payment-empty {
+    padding: 24px 16px;
+    border: 1px dashed #cfd9e8;
+    border-radius: 10px;
+    background: #f9fbfe;
+    text-align: center;
+}
+
+body.assistant-portal .payment-receipt-link {
+    color: #365991;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+body.assistant-portal .receipt-total {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid #e6edf5;
+    font-size: 18px;
+    font-weight: 700;
+}
+
+@media (max-width: 900px) {
+    body.assistant-portal .main-content {
+        padding: 16px;
+    }
+
+    body.assistant-portal .payment-workspace,
+    body.assistant-portal .section-head,
+    body.assistant-portal .week-nav {
+        grid-template-columns: 1fr;
+        display: grid;
+    }
+
+    body.assistant-portal .payments-intro-icon {
+        display: none;
+    }
+}
+
+@media print {
+    body.assistant-portal .sidebar,
+    body.assistant-portal .top-bar,
+    body.assistant-portal .print-actions {
+        display: none;
+    }
+
+    body.assistant-portal .main-content {
+        margin: 0;
+        padding: 0;
+    }
+}

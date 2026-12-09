@@ -55,13 +55,46 @@ if ($isGlobalAdmin) {
     ];
 }
 
+$todayStart = (new DateTimeImmutable('today'))->format('Y-m-d H:i:s');
+$tomorrowStart = (new DateTimeImmutable('tomorrow'))->format('Y-m-d H:i:s');
+$weekStart = (new DateTimeImmutable('monday this week'))->format('Y-m-d H:i:s');
+$weekEnd = (new DateTimeImmutable('monday next week'))->format('Y-m-d H:i:s');
+$monthStart = (new DateTimeImmutable('first day of this month'))->format('Y-m-d H:i:s');
+$monthEnd = (new DateTimeImmutable('first day of next month'))->format('Y-m-d H:i:s');
+$countAppointments = static function (PDO $pdo, string $start, string $end, int $clinicId): int {
+    $sql = 'SELECT COUNT(*) FROM appointments WHERE appointment_date >= ? AND appointment_date < ?';
+    $params = [$start, $end];
+    if ($clinicId > 0) {
+        $sql .= ' AND clinic_id = ?';
+        $params[] = $clinicId;
+    }
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return (int) $stmt->fetchColumn();
+};
+$dailyAppointments = $countAppointments($pdo, $todayStart, $tomorrowStart, $clinicId);
+$weeklyAppointments = $countAppointments($pdo, $weekStart, $weekEnd, $clinicId);
+$monthlyAppointments = $countAppointments($pdo, $monthStart, $monthEnd, $clinicId);
+$staffSummary = [];
+if ($clinicId > 0) {
+    $staffStmt = $pdo->prepare("SELECT cs.role, COUNT(*) AS total FROM clinic_staff cs INNER JOIN auth_users au ON au.id = cs.user_id WHERE cs.clinic_id = ? AND au.status = 'active' GROUP BY cs.role");
+    $staffStmt->execute([$clinicId]);
+    $staffSummary = $staffStmt->fetchAll();
+}
+
 clinicAdminStart($context, 'Reports', 'reports');
 ?>
 
-<section class="card"><form method="get" class="actions"><div class="form-field"><label for="from">From</label><input id="from" name="from" type="date" value="<?php echo clinicPortalEscape($startDate->format('Y-m-d')); ?>" required></div><div class="form-field"><label for="to">To</label><input id="to" name="to" type="date" value="<?php echo clinicPortalEscape($endDate->format('Y-m-d')); ?>" required></div><button class="button" type="submit"><i class="fas fa-filter"></i> Apply</button></form></section>
+<section class="content-grid">
+    <div class="stat-card"><div><strong><?php echo $dailyAppointments; ?></strong><span>Appointments today</span></div><i class="fas fa-calendar-day"></i></div>
+    <div class="stat-card"><div><strong><?php echo $weeklyAppointments; ?></strong><span>Appointments this week</span></div><i class="fas fa-calendar-week"></i></div>
+    <div class="stat-card"><div><strong><?php echo $monthlyAppointments; ?></strong><span>Appointments this month</span></div><i class="fas fa-calendar-alt"></i></div>
+</section>
+<section class="card"><div class="section-head"><div><h3>Date range</h3><p>Paid collections in this range are summed once per payment record.</p></div></div><form method="get" class="filter-bar"><div class="form-field"><label for="from">From</label><input id="from" name="from" type="date" value="<?php echo clinicPortalEscape($startDate->format('Y-m-d')); ?>" required></div><div class="form-field"><label for="to">To</label><input id="to" name="to" type="date" value="<?php echo clinicPortalEscape($endDate->format('Y-m-d')); ?>" required></div><button class="button" type="submit"><i class="fas fa-filter"></i> Apply</button></form></section>
 <?php if ($platform): ?><section class="content-grid"><div class="stat-card"><div><strong><?php echo (int) $platform['clinics']; ?></strong><span>Clinics</span></div><i class="fas fa-hospital"></i></div><div class="stat-card"><div><strong><?php echo (int) $platform['users']; ?></strong><span>Users</span></div><i class="fas fa-users"></i></div><div class="stat-card"><div><strong><?php echo (int) $platform['bookings']; ?></strong><span>Bookings</span></div><i class="fas fa-calendar-check"></i></div></section><?php endif; ?>
 <p>Returning patients had a previous completed visit at the same clinic before at least one completed visit in this date range.</p>
 <section class="content-grid"><div class="stat-card"><div><strong><?php echo (int) $appointmentCount; ?></strong><span>Appointments in range</span></div><i class="fas fa-calendar-alt"></i></div><div class="stat-card"><div><strong><?php echo (int) $newPatients; ?></strong><span>New clinic patients</span></div><i class="fas fa-user-plus"></i></div><div class="stat-card"><div><strong><?php echo (int) $returningPatients; ?></strong><span>Returning patients</span></div><i class="fas fa-user-check"></i></div><div class="stat-card"><div><strong>₱<?php echo number_format($collected, 2); ?></strong><span>Collected payments</span></div><i class="fas fa-cash-register"></i></div><div class="stat-card"><div><strong>₱<?php echo number_format((float) $billing['outstanding'], 2); ?></strong><span>Unpaid invoice balance</span></div><i class="fas fa-file-invoice-dollar"></i></div></section>
-<section class="content-grid"><section class="card"><h3>Appointments by status</h3><?php if (!$appointmentStatus): ?><p class="empty-state">No bookings in this date range.</p><?php else: ?><div class="table-wrap"><table><thead><tr><th>Status</th><th>Appointments</th></tr></thead><tbody><?php foreach ($appointmentStatus as $row): ?><tr><td><?php echo clinicPortalEscape($row['status']); ?></td><td><?php echo (int) $row['total']; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
-<section class="card"><h3>Completed services</h3><?php if (!$treatmentSummary): ?><p class="empty-state">No completed services in this date range.</p><?php else: ?><div class="table-wrap"><table><thead><tr><th>Service</th><th>Completed</th></tr></thead><tbody><?php foreach ($treatmentSummary as $row): ?><tr><td><?php echo clinicPortalEscape($row['service_name']); ?></td><td><?php echo (int) $row['total']; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section></section>
+<?php if ($staffSummary): ?><section class="card"><div class="section-head"><div><h3>Active staff</h3></div></div><div class="table-wrap"><table><thead><tr><th>Role</th><th>Accounts</th></tr></thead><tbody><?php foreach ($staffSummary as $row): ?><tr><td><?php echo clinicPortalEscape(str_replace('_', ' ', $row['role'])); ?></td><td><?php echo (int) $row['total']; ?></td></tr><?php endforeach; ?></tbody></table></div></section><?php endif; ?>
+<section class="content-grid"><section class="card"><div class="section-head"><div><h3>Appointments by status</h3></div></div><?php if (!$appointmentStatus): ?><p class="empty-state">No bookings in this date range.</p><?php else: ?><div class="table-wrap"><table><thead><tr><th>Status</th><th>Appointments</th></tr></thead><tbody><?php foreach ($appointmentStatus as $row): ?><tr><td><?php echo clinicPortalEscape($row['status']); ?></td><td><?php echo (int) $row['total']; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section>
+<section class="card"><div class="section-head"><div><h3>Popular completed services</h3></div></div><?php if (!$treatmentSummary): ?><p class="empty-state">No completed services in this date range.</p><?php else: ?><div class="table-wrap"><table><thead><tr><th>Service</th><th>Completed</th></tr></thead><tbody><?php foreach ($treatmentSummary as $row): ?><tr><td><?php echo clinicPortalEscape($row['service_name']); ?></td><td><?php echo (int) $row['total']; ?></td></tr><?php endforeach; ?></tbody></table></div><?php endif; ?></section></section>
 <?php clinicAdminEnd(); ?>

@@ -1,0 +1,210 @@
+body.patient-portal {
+    background: #eef3f8;
+}
+
+body.patient-portal .main-content {
+    padding: 24px 28px 36px;
+}
+
+body.patient-portal .top-bar {
+    margin-bottom: 20px;
+    border: 1px solid #e6edf5;
+    box-shadow: none;
+}
+
+body.patient-portal .card,
+body.patient-portal .stat-card {
+    border: 1px solid #e6edf5;
+    border-radius: 12px;
+    box-shadow: none;
+}
+
+body.patient-portal .card {
+    padding: 20px 22px;
+}
+
+body.patient-portal .card .content-grid,
+body.patient-portal .card .chart-grid {
+    margin-bottom: 0;
+}
+
+body.patient-portal .section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+body.patient-portal .section-head h3,
+body.patient-portal .card > h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+body.patient-portal .section-head p,
+body.patient-portal .section-note {
+    margin: 4px 0 0;
+    color: #7f8c8d;
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+body.patient-portal .filter-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin: 0;
+}
+
+body.patient-portal .filter-bar .form-field,
+body.patient-portal .filter-bar .search-field {
+    flex: 1 1 240px;
+    min-width: 0;
+}
+
+body.patient-portal .filter-actions,
+body.patient-portal .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+body.patient-portal .row-actions .button,
+body.patient-portal .row-actions .button-link {
+    min-height: 32px;
+    padding: 6px 10px;
+    font-size: 12px;
+}
+
+body.patient-portal .table-wrap {
+    border: 1px solid #e6edf5;
+    border-radius: 10px;
+}
+
+body.patient-portal .patient-table {
+    min-width: 720px;
+}
+
+body.patient-portal .patient-table th,
+body.patient-portal .patient-table td {
+    padding: 12px 14px;
+    vertical-align: middle;
+}
+
+body.patient-portal .patient-table th {
+    letter-spacing: .04em;
+    white-space: nowrap;
+}
+
+body.patient-portal .patient-table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+body.patient-portal .clinic-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+    gap: 18px;
+}
+
+body.patient-portal .clinic-list > .card {
+    margin-bottom: 0;
+}
+
+body.patient-portal .clinic-facts,
+body.patient-portal .account-list {
+    display: grid;
+    gap: 0;
+    margin: 0 0 16px;
+}
+
+body.patient-portal .clinic-facts div,
+body.patient-portal .account-list div {
+    display: grid;
+    grid-template-columns: 140px minmax(0, 1fr);
+    gap: 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid #eef2f6;
+}
+
+body.patient-portal .clinic-facts dt,
+body.patient-portal .account-list dt {
+    color: #7f8c8d;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+body.patient-portal .clinic-facts dd,
+body.patient-portal .account-list dd {
+    margin: 0;
+    color: #2c3e50;
+    font-size: 13px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+body.patient-portal .record-block {
+    padding: 14px 0;
+    border-bottom: 1px solid #e9edf0;
+}
+
+body.patient-portal .record-block summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+
+body.patient-portal .review-form {
+    display: grid;
+    gap: 8px;
+    min-width: 220px;
+}
+
+body.patient-portal .review-form select,
+body.patient-portal .review-form textarea {
+    width: 100%;
+    min-height: 38px;
+    padding: 8px 10px;
+    border: 1px solid #d8dee6;
+    border-radius: 6px;
+    font: inherit;
+    font-size: 13px;
+}
+
+body.patient-portal .profile-split {
+    display: grid;
+    grid-template-columns: minmax(260px, .8fr) minmax(0, 1.2fr);
+    gap: 20px;
+}
+
+body.patient-portal .profile-split .card {
+    margin-bottom: 0;
+}
+
+body.patient-portal .chart-grid {
+    grid-template-columns: minmax(0, 1.3fr) minmax(240px, .7fr);
+}
+
+body.patient-portal .badge.scheduled,
+body.patient-portal .badge.confirmed,
+body.patient-portal .badge.planned {
+    background: #e8eef9;
+    color: #34508a;
+}
+
+@media (max-width: 900px) {
+    body.patient-portal .profile-split,
+    body.patient-portal .chart-grid,
+    body.patient-portal .clinic-facts div,
+    body.patient-portal .account-list div {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 720px) {
+    body.patient-portal .main-content {
+        padding: 16px 12px 28px;
+    }
+}

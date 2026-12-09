@@ -1,0 +1,144 @@
+body.clinic-admin {
+    background: #eef3f8;
+}
+
+body.clinic-admin .main-content {
+    padding: 24px 28px 36px;
+}
+
+body.clinic-admin .top-bar,
+body.clinic-admin .card,
+body.clinic-admin .stat-card {
+    border: 1px solid #e6edf5;
+    border-radius: 12px;
+    box-shadow: none;
+}
+
+body.clinic-admin .top-bar {
+    margin-bottom: 20px;
+}
+
+body.clinic-admin .card {
+    padding: 20px 22px;
+}
+
+body.clinic-admin .section-head,
+body.clinic-admin .week-nav {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 16px;
+}
+
+body.clinic-admin .section-head h3,
+body.clinic-admin .week-nav h3,
+body.clinic-admin .card > h3 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+body.clinic-admin .section-head p {
+    margin: 4px 0 0;
+    color: #7f8c8d;
+    font-size: 13px;
+}
+
+body.clinic-admin .filter-bar,
+body.clinic-admin .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 12px;
+    margin-bottom: 16px;
+}
+
+body.clinic-admin .filter-bar .form-field {
+    flex: 1 1 180px;
+    min-width: 0;
+}
+
+body.clinic-admin .table-wrap {
+    border: 1px solid #e6edf5;
+    border-radius: 10px;
+}
+
+body.clinic-admin table th,
+body.clinic-admin table td {
+    vertical-align: middle;
+}
+
+body.clinic-admin .row-actions,
+body.clinic-admin .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}
+
+body.clinic-admin .split-cards,
+body.clinic-admin .quick-grid {
+    display: grid;
+    gap: 16px;
+}
+
+body.clinic-admin .split-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 16px;
+}
+
+body.clinic-admin .quick-grid {
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+body.clinic-admin .quick-grid a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 52px;
+}
+
+body.clinic-admin .profile-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+body.clinic-admin .profile-table th,
+body.clinic-admin .profile-table td {
+    padding: 12px 0;
+    border-bottom: 1px solid #e6edf5;
+    text-align: left;
+}
+
+body.clinic-admin .profile-table th {
+    width: 180px;
+    color: #7f8c8d;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+body.clinic-admin .status-list {
+    display: grid;
+    gap: 10px;
+}
+
+body.clinic-admin .status-list div {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #eef2f7;
+}
+
+@media (max-width: 900px) {
+    body.clinic-admin .split-cards {
+        grid-template-columns: 1fr;
+    }
+
+    body.clinic-admin .main-content {
+        padding: 16px;
+    }
+}

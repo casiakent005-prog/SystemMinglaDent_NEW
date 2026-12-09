@@ -64,13 +64,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $offered = registrationText('services_offered', 5000);
             $area = registrationText('service_area', 100, true);
             if (!in_array($area, $registrationPolicy['service_areas'], true)) throw new RuntimeException('Choose a supported service area.');
-            foreach (explode(',', $area) as $part) {
-                if (mb_stripos($clinicAddress, trim($part)) === false) throw new RuntimeException('Include the selected service area in the complete clinic address.');
-            }
             if (!filter_var($clinicEmail, FILTER_VALIDATE_EMAIL) || !preg_match('/^[+()\d .-]{7,20}$/', $clinicPhone)) {
                 throw new RuntimeException('Enter a valid clinic email and contact number.');
             }
-            $documents = clinicValidateUploads($registrationPolicy);
+            clinicEnsureApplicationStatuses($pdo);
+            $practicingDentist = ($_POST['practicing_dentist'] ?? '') === '1';
+            $documents = clinicValidateUploads($registrationPolicy, $practicingDentist);
         }
         $pdo->beginTransaction();
         // Role and account state are assigned here. Client-supplied role/clinic/status fields are never used.
@@ -87,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $stmt->execute([$clinicName, $clinicAddress, $clinicPhone, $clinicEmail, $hours, $description, $offered ?: null, $area, $userId]);
             $clinicId = (int) $pdo->lastInsertId();
             $stmt = $pdo->prepare("INSERT INTO clinic_staff (user_id, clinic_id, role, is_dentist) VALUES (?, ?, 'clinic_admin', ?)");
-            $stmt->execute([$userId, $clinicId, ($_POST['practicing_dentist'] ?? '') === '1' ? 1 : 0]);
+            $stmt->execute([$userId, $clinicId, $practicingDentist ? 1 : 0]);
             $stmt = $pdo->prepare('UPDATE auth_users SET clinic_id = ? WHERE id = ?');
             $stmt->execute([$clinicId, $userId]);
             foreach ($documents as $document) {

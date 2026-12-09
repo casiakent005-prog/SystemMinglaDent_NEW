@@ -4,8 +4,12 @@
 return [
     'service_areas' => ['Minglanilla, Cebu'],
     'documents' => [
-        'authorization' => [
-            'label' => 'Proof of clinic ownership or authorization to represent the clinic',
+        'government_id' => [
+            'label' => 'Valid government-issued ID of the clinic owner',
+            'required' => true,
+        ],
+        'business_permit' => [
+            'label' => 'Business permit or clinic registration document',
             'required' => true,
         ],
     ],

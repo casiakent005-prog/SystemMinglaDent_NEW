@@ -60,12 +60,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'updat
     $patient = patientPortalContext();
 }
 
-patientPortalStart($patient, 'My profile', 'profile');
+patientPortalStart($patient, 'My Profile', 'profile');
 $csrfToken = patientPortalCsrfToken();
+$display = static function ($value) {
+    $text = trim((string) ($value ?? ''));
+    return $text === '' ? 'Not provided' : patientPortalEscape($text);
+};
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo patientPortalEscape($message); ?></div><?php endif; ?>
+<div class="profile-split">
 <section class="card">
-    <h3>Personal and contact information</h3>
+    <div class="section-head"><div><h3>Profile</h3><p>Privacy consent recorded <?php echo patientPortalEscape($patient['privacy_consent_at'] ? date('M j, Y', strtotime($patient['privacy_consent_at'])) : '—'); ?>.</p></div></div>
+    <dl class="account-list">
+        <div><dt>Full name</dt><dd><?php echo $display($patient['name']); ?></dd></div>
+        <div><dt>Email</dt><dd><?php echo $display($patient['email']); ?></dd></div>
+        <div><dt>Mobile</dt><dd><?php echo $display($patient['mobile_number']); ?></dd></div>
+        <div><dt>Date of birth</dt><dd><?php echo $patient['date_of_birth'] ? patientPortalEscape(date('M j, Y', strtotime($patient['date_of_birth']))) : 'Not provided'; ?></dd></div>
+        <div><dt>Address</dt><dd><?php echo $display($patient['address']); ?></dd></div>
+        <div><dt>Emergency contact</dt><dd><?php echo $display($patient['emergency_contact_name']); ?><?php if ($patient['emergency_contact_phone']): ?><br><?php echo patientPortalEscape($patient['emergency_contact_phone']); ?><?php endif; ?></dd></div>
+    </dl>
+</section>
+<section class="card">
+    <div class="section-head"><div><h3>Update profile</h3><p>Changes apply to your patient account and clinic records.</p></div></div>
     <form method="post" class="form-grid">
         <input type="hidden" name="csrf_token" value="<?php echo patientPortalEscape($csrfToken); ?>">
         <input type="hidden" name="action" value="update_profile">
@@ -76,8 +92,8 @@ $csrfToken = patientPortalCsrfToken();
         <div class="form-field full"><label for="address">Address</label><input id="address" name="address" value="<?php echo patientPortalEscape($patient['address']); ?>" maxlength="255" autocomplete="street-address"></div>
         <div class="form-field"><label for="emergency_contact_name">Emergency contact name</label><input id="emergency_contact_name" name="emergency_contact_name" value="<?php echo patientPortalEscape($patient['emergency_contact_name']); ?>" maxlength="255"></div>
         <div class="form-field"><label for="emergency_contact_phone">Emergency contact number</label><input id="emergency_contact_phone" name="emergency_contact_phone" type="tel" value="<?php echo patientPortalEscape($patient['emergency_contact_phone']); ?>" maxlength="20"></div>
-        <div class="form-field full"><button class="button" type="submit"><i class="fas fa-save"></i> Save profile</button></div>
+        <div class="form-field full"><button class="button" type="submit"><i class="fas fa-save"></i> Update profile</button></div>
     </form>
-    <p class="empty-state">Privacy consent recorded <?php echo patientPortalEscape(date('M j, Y', strtotime($patient['privacy_consent_at']))); ?>. Contact the clinic if you need your account or health information removed.</p>
 </section>
+</div>
 <?php patientPortalEnd(); ?>

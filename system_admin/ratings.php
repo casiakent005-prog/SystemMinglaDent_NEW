@@ -43,17 +43,13 @@ systemAdminStart($admin, 'Ratings & reviews', 'ratings');
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
 <section class="card">
-    <h3>Moderate clinic reviews</h3>
-    <p>Only published ratings contribute to the public clinic score and review list.</p>
-    <form method="get" class="actions">
+    <div class="section-head"><div><h3>Moderate clinic reviews</h3><p>Only published ratings count toward the public clinic score.</p></div></div>
+    <form method="get" class="filter-bar">
         <div class="form-field"><label for="status">Review status</label><select id="status" name="status"><option value="pending" <?php echo $statusFilter === 'pending' ? 'selected' : ''; ?>>Pending</option><option value="published" <?php echo $statusFilter === 'published' ? 'selected' : ''; ?>>Published</option><option value="hidden" <?php echo $statusFilter === 'hidden' ? 'selected' : ''; ?>>Hidden</option><option value="all" <?php echo $statusFilter === 'all' ? 'selected' : ''; ?>>All</option></select></div>
-        <button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button>
+        <div class="filter-actions"><button class="button" type="submit"><i class="fas fa-filter"></i> Filter</button></div>
     </form>
-</section>
-
-<section class="card">
     <?php if (!$ratings): ?><p class="empty-state">No reviews match this status.</p><?php else: ?>
-    <div class="table-wrap"><table>
+    <div class="table-wrap"><table class="admin-table">
         <thead><tr><th>Clinic</th><th>Patient</th><th>Appointment</th><th>Rating</th><th>Feedback</th><th>Status</th><th>Actions</th></tr></thead>
         <tbody><?php foreach ($ratings as $rating): ?>
             <tr>
@@ -63,7 +59,7 @@ systemAdminStart($admin, 'Ratings & reviews', 'ratings');
                 <td><i class="fas fa-star" aria-hidden="true"></i> <?php echo (int) $rating['rating']; ?>/5</td>
                 <td><?php echo nl2br(clinicPortalEscape($rating['feedback'] ?: 'Rating only')); ?></td>
                 <td><span class="badge <?php echo clinicPortalEscape($rating['status']); ?>"><?php echo clinicPortalEscape(ucfirst($rating['status'])); ?></span></td>
-                <td><div class="actions">
+                <td class="col-actions"><div class="row-actions">
                     <?php if ($rating['status'] !== 'published'): ?><form method="post"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="rating_id" value="<?php echo (int) $rating['rating_id']; ?>"><button class="button" name="action" value="publish" type="submit">Publish</button></form><?php endif; ?>
                     <?php if ($rating['status'] !== 'hidden'): ?><form method="post"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="rating_id" value="<?php echo (int) $rating['rating_id']; ?>"><button class="button danger" name="action" value="hide" type="submit">Hide</button></form><?php endif; ?>
                 </div></td>

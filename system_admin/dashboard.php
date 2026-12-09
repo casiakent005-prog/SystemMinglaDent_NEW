@@ -64,20 +64,20 @@ systemAdminStart($admin, 'System Admin dashboard', 'dashboard');
 </section>
 
 <section class="card">
-    <div class="week-nav"><h3>Clinic approvals</h3><a class="button-link secondary" href="clinics.php">Manage clinic directory</a></div>
+    <div class="section-head"><div><h3>Clinic approvals</h3><p>Clinics waiting for a decision.</p></div><a class="button-link secondary" href="clinics.php">Open directory</a></div>
     <?php if (!$pendingClinics): ?><p class="empty-state">No clinics are waiting for approval.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Clinic</th><th>Address</th><th>Contact</th><th>Submitted</th><th></th></tr></thead><tbody>
+    <div class="table-wrap"><table class="admin-table"><thead><tr><th>Clinic</th><th>Address</th><th>Contact</th><th>Submitted</th><th>Actions</th></tr></thead><tbody>
     <?php foreach ($pendingClinics as $clinic): ?>
-        <tr><td><?php echo clinicPortalEscape($clinic['clinic_name']); ?></td><td><?php echo clinicPortalEscape($clinic['address']); ?></td><td><?php echo clinicPortalEscape($clinic['contact_number']); ?><br><?php echo clinicPortalEscape($clinic['email']); ?></td><td><?php echo clinicPortalEscape(date('M j, Y', strtotime($clinic['created_at']))); ?></td><td><form method="post" action="clinics.php" class="actions"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="clinic_id" value="<?php echo (int) $clinic['clinic_id']; ?>"><button class="button" name="action" value="approve_clinic" type="submit"><i class="fas fa-check"></i> Approve</button><button class="button danger" name="action" value="suspend_clinic" type="submit"><i class="fas fa-ban"></i> Suspend</button></form></td></tr>
+        <tr><td><?php echo clinicPortalEscape($clinic['clinic_name']); ?></td><td><?php echo clinicPortalEscape($clinic['address']); ?></td><td><?php echo clinicPortalEscape($clinic['contact_number']); ?><br><?php echo clinicPortalEscape($clinic['email']); ?></td><td><?php echo clinicPortalEscape(date('M j, Y', strtotime($clinic['created_at']))); ?></td><td class="col-actions"><form method="post" action="clinics.php" class="row-actions"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="clinic_id" value="<?php echo (int) $clinic['clinic_id']; ?>"><button class="button" name="action" value="approve_clinic" type="submit"><i class="fas fa-check"></i> Approve</button><button class="button danger" name="action" value="suspend_clinic" type="submit"><i class="fas fa-ban"></i> Suspend</button></form></td></tr>
     <?php endforeach; ?>
     </tbody></table></div>
     <?php endif; ?>
 </section>
 
 <section class="card">
-    <div class="week-nav"><h3>Recent Platform Activities</h3><a class="button-link secondary" href="activity.php">View all activities</a></div>
+    <div class="section-head"><div><h3>Recent platform activity</h3><p>Latest recorded actions.</p></div><a class="button-link secondary" href="activity.php">View all</a></div>
     <?php if (!$recentActivities): ?><p class="empty-state">No recent activities recorded.</p><?php else: ?>
-    <div class="table-wrap"><table><thead><tr><th>Date/Time</th><th>User</th><th>Clinic</th><th>Action</th><th>Record</th></tr></thead><tbody>
+    <div class="table-wrap"><table class="admin-table"><thead><tr><th>Date/Time</th><th>User</th><th>Clinic</th><th>Action</th><th>Record</th></tr></thead><tbody>
     <?php foreach ($recentActivities as $activity): ?>
         <tr><td><?php echo clinicPortalEscape(date('M j, Y g:i A', strtotime($activity['created_at']))); ?></td><td><?php echo clinicPortalEscape($activity['actor_name'] ?: 'System'); ?></td><td><?php echo clinicPortalEscape($activity['clinic_name'] ?: 'Platform'); ?></td><td><?php echo clinicPortalEscape($activity['action']); ?></td><td><?php echo clinicPortalEscape($activity['entity_type']); ?> #<?php echo (int) $activity['entity_id']; ?></td></tr>
     <?php endforeach; ?>
@@ -87,19 +87,19 @@ systemAdminStart($admin, 'System Admin dashboard', 'dashboard');
 
 <div class="chart-grid">
     <section class="card">
-        <div class="week-nav"><h3>Platform Appointments (Last 7 Days)</h3></div>
+        <div class="section-head"><div><h3>Appointments, last 7 days</h3></div></div>
         <div class="chart-container">
             <canvas id="appointmentTrendChart"></canvas>
         </div>
     </section>
     <section class="card">
-        <div class="week-nav"><h3>Clinic Status Distribution</h3></div>
+        <div class="section-head"><div><h3>Clinic status</h3></div></div>
         <div class="chart-container">
             <canvas id="clinicStatusChart"></canvas>
         </div>
     </section>
     <section class="card">
-        <div class="week-nav"><h3>User Distribution</h3></div>
+        <div class="section-head"><div><h3>User roles</h3></div></div>
         <div class="chart-container">
             <canvas id="userDistributionChart"></canvas>
         </div>
