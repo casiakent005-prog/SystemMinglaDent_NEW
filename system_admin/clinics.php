@@ -20,18 +20,18 @@ $where = ['1=1'];
 $params = [];
 
 if ($search !== '') {
-    $where[] = "(clinic_name LIKE ? OR address LIKE ? OR email LIKE ? OR contact_number LIKE ?)";
+    $where[] = "(c.clinic_name LIKE ? OR c.address LIKE ? OR c.email LIKE ? OR c.contact_number LIKE ?)";
     $searchParam = "%$search%";
     $params = array_merge($params, [$searchParam, $searchParam, $searchParam, $searchParam]);
 }
 
 if ($statusFilter !== '' && in_array($statusFilter, $validStatuses, true)) {
-    $where[] = "status = ?";
+    $where[] = "c.status = ?";
     $params[] = $statusFilter;
 }
 
 if ($listingFilter !== '' && in_array($listingFilter, ['published', 'unpublished'], true)) {
-    $where[] = "listing_status = ?";
+    $where[] = "c.listing_status = ?";
     $params[] = $listingFilter;
 }
 
@@ -230,7 +230,7 @@ systemAdminStart($admin, 'Clinic directory', 'clinics');
     </form>
     <?php if (!$clinics): ?><p class="empty-state">No clinic profiles found matching your criteria.</p><?php else: ?>
     <div class="table-wrap"><table class="admin-table">
-        <thead><tr><th>Clinic ID</th><th>Clinic Name</th><th>Clinic Address</th><th>Contact Information</th><th>Email Address</th><th>Registration Date</th><th>Clinic Status</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Clinic ID</th><th>Clinic Name</th><th>Clinic Address</th><th>Contact Information</th><th>Email Address</th><th>Registration Date</th><th>Clinic Status</th><th>Marketplace</th><th>Actions</th></tr></thead>
         <tbody>
         <?php foreach ($clinics as $clinic): ?>
             <?php $clinicId = (int) $clinic['clinic_id']; ?>
@@ -244,7 +244,29 @@ systemAdminStart($admin, 'Clinic directory', 'clinics');
                 <td class="col-date"><?php echo clinicPortalEscape($clinic['contact_number']); ?></td>
                 <td><?php echo clinicPortalEscape($clinic['email']); ?></td>
                 <td class="col-date"><?php echo clinicPortalEscape(date('M j, Y', strtotime($clinic['created_at']))); ?></td>
-                <td class="col-status"><div class="status-stack"><span class="badge <?php echo clinicPortalEscape($clinic['status']); ?>"><?php echo clinicPortalEscape(clinicApplicationStatusLabel($clinic['status'])); ?></span><span class="badge <?php echo clinicPortalEscape($clinic['listing_status']); ?>"><?php echo clinicPortalEscape($clinic['listing_status']); ?></span></div></td>
+                <td class="col-status"><span class="badge <?php echo clinicPortalEscape($clinic['status']); ?>"><?php echo clinicPortalEscape(clinicApplicationStatusLabel($clinic['status'])); ?></span></td>
+                <td class="col-marketplace">
+                    <div class="marketplace-controls">
+                        <span class="badge <?php echo clinicPortalEscape($clinic['listing_status']); ?>"><?php echo clinicPortalEscape($clinic['listing_status']); ?></span>
+                        <?php if ($clinic['status'] === 'approved' && $clinic['listing_status'] === 'unpublished' && clinicAddressIsInMinglanilla($clinic['address'])): ?>
+                            <form method="post">
+                                <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
+                                <input type="hidden" name="clinic_id" value="<?php echo $clinicId; ?>">
+                                <button class="button publish" name="action" value="publish_listing" type="submit"><i class="fas fa-globe"></i> Publish</button>
+                            </form>
+                        <?php elseif ($clinic['listing_status'] === 'published'): ?>
+                            <form method="post">
+                                <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
+                                <input type="hidden" name="clinic_id" value="<?php echo $clinicId; ?>">
+                                <button class="button danger" name="action" value="unpublish_listing" type="submit"><i class="fas fa-eye-slash"></i> Unpublish</button>
+                            </form>
+                        <?php elseif ($clinic['status'] !== 'approved'): ?>
+                            <span class="muted marketplace-hint">Requires approval</span>
+                        <?php else: ?>
+                            <span class="muted marketplace-hint">Outside marketplace area</span>
+                        <?php endif; ?>
+                    </div>
+                </td>
                 <td class="col-actions">
                     <div class="row-actions">
                         <button class="button secondary" type="button" data-panel="clinic-detail-<?php echo $clinicId; ?>" data-focus="clinic-view-<?php echo $clinicId; ?>">Review documents</button>
@@ -259,7 +281,7 @@ systemAdminStart($admin, 'Clinic directory', 'clinics');
                 </td>
             </tr>
             <tr class="detail-row" id="clinic-detail-<?php echo $clinicId; ?>" hidden>
-                <td colspan="8">
+                <td colspan="9">
                     <div class="detail-panel">
                         <div id="clinic-view-<?php echo $clinicId; ?>">
                             <h4>Applicant information</h4>

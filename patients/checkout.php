@@ -28,7 +28,7 @@ if (($_POST['appointment_booking'] ?? '') === '1') {
     $timeSlots = patientPortalAppointmentTimeSlots();
     $selectedTimeSlot = $appointmentDate ? ($timeSlots[$appointmentDate->format('H:00:00')] ?? null) : null;
 
-    $clinicStmt = $pdo->prepare("SELECT clinic_name FROM clinics WHERE clinic_id = ? AND status = 'approved' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
+    $clinicStmt = $pdo->prepare("SELECT clinic_name FROM clinics WHERE clinic_id = ? AND status = 'approved' AND listing_status = 'published' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
     $clinicStmt->execute([$clinicId]);
     $clinicName = $clinicStmt->fetchColumn();
     $serviceStmt = $pdo->prepare("SELECT s.service_name, s.duration, (SELECT sf.amount FROM service_fees sf WHERE sf.service_id = s.service_id AND sf.clinic_id = ? ORDER BY sf.updated_at DESC, sf.fee_id DESC LIMIT 1) AS amount FROM services s WHERE s.clinic_id = ? AND s.service_id = ? AND s.status = 'active' LIMIT 1");
@@ -75,7 +75,7 @@ if (($_POST['appointment_booking'] ?? '') === '1') {
         }
 
         $pdo->beginTransaction();
-        $clinicStmt = $pdo->prepare("SELECT clinic_name FROM clinics WHERE clinic_id = ? AND status = 'approved' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1 FOR UPDATE");
+        $clinicStmt = $pdo->prepare("SELECT clinic_name FROM clinics WHERE clinic_id = ? AND status = 'approved' AND listing_status = 'published' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1 FOR UPDATE");
         $clinicStmt->execute([$clinicId]);
         $clinicName = $clinicStmt->fetchColumn();
         $serviceStmt = $pdo->prepare("SELECT s.service_name, s.duration, (SELECT sf.amount FROM service_fees sf WHERE sf.service_id = s.service_id AND sf.clinic_id = ? ORDER BY sf.updated_at DESC, sf.fee_id DESC LIMIT 1) AS amount FROM services s WHERE s.clinic_id = ? AND s.service_id = ? AND s.status = 'active' LIMIT 1 FOR UPDATE");

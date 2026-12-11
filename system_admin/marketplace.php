@@ -84,7 +84,7 @@ systemAdminStart($admin, 'Marketplace Management', 'marketplace');
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 
 <section class="card">
-    <div class="section-head"><div><h3>Marketplace listings</h3><p>Publish approved clinics or take a listing offline.</p></div></div>
+    <div class="section-head"><div><h3>Marketplace listings</h3><p>Publish approved clinics in Minglanilla, Cebu, or take an existing listing offline. Unpublished clinics are hidden from patients and cannot be booked online.</p></div></div>
     <form method="get" class="filter-bar">
         <div class="form-field"><label for="search">Search</label><input id="search" name="search" placeholder="Clinic name, address, email..." value="<?php echo clinicPortalEscape($search); ?>"></div>
         <div class="form-field"><label for="status">Approval Status</label><select id="status" name="status"><option value="">All</option><option value="approved" <?php echo $statusFilter === 'approved' ? 'selected' : ''; ?>>Approved</option><option value="pending" <?php echo $statusFilter === 'pending' ? 'selected' : ''; ?>>Pending</option><option value="suspended" <?php echo $statusFilter === 'suspended' ? 'selected' : ''; ?>>Suspended</option><option value="rejected" <?php echo $statusFilter === 'rejected' ? 'selected' : ''; ?>>Rejected</option></select></div>
@@ -102,15 +102,15 @@ systemAdminStart($admin, 'Marketplace Management', 'marketplace');
             <td><?php echo (int) $clinic['active_service_count']; ?> active services</td>
             <td><span class="badge <?php echo clinicPortalEscape($clinic['status']); ?>"><?php echo clinicPortalEscape($clinic['status']); ?></span></td>
             <td><span class="badge <?php echo clinicPortalEscape($clinic['listing_status']); ?>"><?php echo clinicPortalEscape($clinic['listing_status']); ?></span></td>
-            <td class="col-actions"><div class="row-actions">
-                <?php if ($clinic['status'] === 'approved' && $clinic['listing_status'] === 'unpublished'): ?>
-                    <form method="post"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="clinic_id" value="<?php echo (int) $clinic['clinic_id']; ?>"><button class="button" name="action" value="publish_listing" type="submit"><i class="fas fa-globe"></i> Publish</button></form>
+            <td class="col-actions"><div class="marketplace-actions">
+                <?php if ($clinic['status'] === 'approved' && $clinic['listing_status'] === 'unpublished' && clinicAddressIsInMinglanilla($clinic['address'])): ?>
+                    <form method="post"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="clinic_id" value="<?php echo (int) $clinic['clinic_id']; ?>"><button class="button publish" name="action" value="publish_listing" type="submit"><i class="fas fa-globe"></i> Publish clinic</button></form>
                 <?php elseif ($clinic['listing_status'] === 'published'): ?>
                     <form method="post"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="clinic_id" value="<?php echo (int) $clinic['clinic_id']; ?>"><button class="button danger" name="action" value="unpublish_listing" type="submit"><i class="fas fa-eye-slash"></i> Unpublish</button></form>
                 <?php else: ?>
-                    <span style="color: #7f8c8d; font-size: 12px;">Not eligible</span>
+                    <span class="muted marketplace-hint"><?php echo $clinic['status'] !== 'approved' ? 'Approval required before publishing' : 'Clinic must be in Minglanilla, Cebu'; ?></span>
                 <?php endif; ?>
-                <a class="button secondary" href="clinics.php" target="_blank"><i class="fas fa-edit"></i> Edit</a>
+                <a class="button-link secondary" href="clinics.php?search=<?php echo rawurlencode($clinic['clinic_name']); ?>"><i class="fas fa-edit"></i> Manage clinic</a>
             </div></td>
         </tr>
     <?php endforeach; ?>

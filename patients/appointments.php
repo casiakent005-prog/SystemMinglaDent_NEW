@@ -14,7 +14,7 @@ function patientAppointmentAvailability(PDO $pdo, int $clinicId, int $serviceId,
         return $empty;
     }
 
-    $clinicStmt = $pdo->prepare("SELECT clinic_id FROM clinics WHERE clinic_id = ? AND status = 'approved' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
+    $clinicStmt = $pdo->prepare("SELECT clinic_id FROM clinics WHERE clinic_id = ? AND status = 'approved' AND listing_status = 'published' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
     $clinicStmt->execute([$clinicId]);
     if (!$clinicStmt->fetchColumn()) {
         return $empty;
@@ -195,7 +195,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $timeSlots = patientPortalAppointmentTimeSlots($bookingPolicy);
         $selectedTimeSlot = $appointmentDate ? ($timeSlots[$appointmentDate->format('H:i:s')] ?? null) : null;
 
-        $clinicStmt = $pdo->prepare("SELECT clinic_name FROM clinics WHERE clinic_id = ? AND status = 'approved' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
+        $clinicStmt = $pdo->prepare("SELECT clinic_name FROM clinics WHERE clinic_id = ? AND status = 'approved' AND listing_status = 'published' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
         $clinicStmt->execute([$clinicId]);
         $clinicName = $clinicStmt->fetchColumn();
 
@@ -270,7 +270,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $timeSlots = patientPortalAppointmentTimeSlots($bookingPolicy);
         $selectedTimeSlot = $appointmentDate ? ($timeSlots[$appointmentDate->format('H:i:s')] ?? null) : null;
 
-        $clinicStmt = $pdo->prepare("SELECT clinic_id FROM clinics WHERE clinic_id = ? AND status = 'approved' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
+        $clinicStmt = $pdo->prepare("SELECT clinic_id FROM clinics WHERE clinic_id = ? AND status = 'approved' AND listing_status = 'published' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1");
         $clinicStmt->execute([$clinicId]);
         $clinicApproved = (bool) $clinicStmt->fetchColumn();
 
@@ -329,6 +329,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 $pdo->beginTransaction();
+                $clinicLockStmt = $pdo->prepare("SELECT clinic_id FROM clinics WHERE clinic_id = ? AND status = 'approved' AND listing_status = 'published' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' LIMIT 1 FOR UPDATE");
+                $clinicLockStmt->execute([$clinicId]);
+                if (!$clinicLockStmt->fetchColumn()) {
+                    $pdo->rollBack();
+                    throw new RuntimeException('This clinic is no longer available for online booking.');
+                }
                 $patientRowStmt = $pdo->prepare("SELECT patient_id FROM patients WHERE user_id = ? AND clinic_id = ? LIMIT 1");
                 $patientRowStmt->execute([$patient['user_id'], $clinicId]);
                 $clinicPatientId = $patientRowStmt->fetchColumn();
@@ -384,19 +390,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$clinicStmt = $pdo->query("SELECT clinic_id, clinic_name FROM clinics WHERE status = 'approved' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' ORDER BY clinic_name");
+$clinicStmt = $pdo->query("SELECT clinic_id, clinic_name FROM clinics WHERE status = 'approved' AND listing_status = 'published' AND LOWER(address) LIKE '%minglanilla%' AND LOWER(address) LIKE '%cebu%' ORDER BY clinic_name");
 $clinics = $clinicStmt->fetchAll();
 $selectedClinicId = (int) ($_POST['clinic_id'] ?? $_GET['clinic_id'] ?? 0);
 $rescheduleId = (int) ($_POST['appointment_id'] ?? $_GET['reschedule'] ?? 0);
 $rescheduleAppointment = null;
 if ($rescheduleId > 0) {
-    $stmt = $pdo->prepare("SELECT a.appointment_id, a.clinic_id, a.staff_id, a.service_id, a.appointment_date FROM appointments a INNER JOIN patients p ON p.patient_id = a.patient_id WHERE a.appointment_id = ? AND p.user_id = ? AND a.status = 'scheduled' AND a.appointment_date > NOW() AND NOT EXISTS (SELECT 1 FROM clinic_payments cp WHERE cp.appointment_id = a.appointment_id AND cp.notes LIKE 'Appointment downpayment:%' AND cp.payment_status = 'pending') LIMIT 1");
+    $stmt = $pdo->prepare("SELECT a.appointment_id, a.clinic_id, a.staff_id, a.service_id, a.appointment_date FROM appointments a INNER JOIN patients p ON p.patient_id = a.patient_id INNER JOIN clinics c ON c.clinic_id = a.clinic_id WHERE a.appointment_id = ? AND p.user_id = ? AND a.status = 'scheduled' AND a.appointment_date > NOW() AND c.status = 'approved' AND c.listing_status = 'published' AND NOT EXISTS (SELECT 1 FROM clinic_payments cp WHERE cp.appointment_id = a.appointment_id AND cp.notes LIKE 'Appointment downpayment:%' AND cp.payment_status = 'pending') LIMIT 1");
     $stmt->execute([$rescheduleId, $patient['user_id']]);
     $rescheduleAppointment = $stmt->fetch();
     if ($rescheduleAppointment) {
         $selectedClinicId = (int) $rescheduleAppointment['clinic_id'];
     } elseif (isset($_GET['reschedule'])) {
         $message = 'That appointment can no longer be rescheduled.';
+        $messageType = 'error';
+    }
+}
+$availableClinicIds = array_map('intval', array_column($clinics, 'clinic_id'));
+if ($selectedClinicId > 0 && !in_array($selectedClinicId, $availableClinicIds, true)) {
+    $selectedClinicId = 0;
+    if (!$message) {
+        $message = 'This clinic is not currently published for online booking.';
         $messageType = 'error';
     }
 }
@@ -628,6 +642,9 @@ patientPortalStart($patient, 'Appointments', 'appointments');
 </style>
 <script>
 (() => {
+    const clinicPicker = document.querySelector('.clinic-picker select');
+    clinicPicker.addEventListener('change', () => clinicPicker.form.requestSubmit());
+
     const layout = document.getElementById('calendar-slots-layout');
     if (!layout) return;
 
