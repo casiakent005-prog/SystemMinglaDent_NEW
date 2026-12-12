@@ -187,11 +187,26 @@ body.patient-portal .chart-grid {
     grid-template-columns: minmax(0, 1.3fr) minmax(240px, .7fr);
 }
 
-body.patient-portal .badge.scheduled,
-body.patient-portal .badge.confirmed,
+body.patient-portal .badge.scheduled {
+    background: #fff3cd;
+    color: #806000;
+}
+
+body.patient-portal .badge.confirmed {
+    background: #dff3e8;
+    color: #236837;
+}
+
+body.patient-portal .badge.completed,
 body.patient-portal .badge.planned {
     background: #e8eef9;
     color: #34508a;
+}
+
+body.patient-portal .badge.cancelled,
+body.patient-portal .badge.no-show {
+    background: #f8d7da;
+    color: #721c24;
 }
 
 @media (max-width: 900px) {

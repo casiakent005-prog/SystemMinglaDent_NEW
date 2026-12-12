@@ -301,7 +301,7 @@ clinicAdminStart($context, 'Appointments', 'appointments');
                 <form method="post"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>"><input type="hidden" name="action" value="confirm"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><button class="button appointment-action-button" type="submit"><i class="fas fa-check"></i> Confirm</button></form>
                 <form method="post"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>"><input type="hidden" name="action" value="cancel"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><button class="button danger appointment-action-button" type="submit"><i class="fas fa-times"></i> Cancel</button></form>
                 <?php elseif ($appointment['status'] === 'confirmed'): ?>
-                <form method="post"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>"><input type="hidden" name="action" value="complete"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><button class="button appointment-action-button" type="submit"><i class="fas fa-check-double"></i> Complete</button></form>
+                <form method="post" onsubmit="return confirm('Mark this appointment as completed?');"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>"><input type="hidden" name="action" value="complete"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><button class="button appointment-action-button complete" type="submit"><i class="fas fa-check-double" aria-hidden="true"></i> Mark complete</button></form>
                 <form method="post"><input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>"><input type="hidden" name="action" value="cancel"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><button class="button danger appointment-action-button" type="submit"><i class="fas fa-times"></i> Cancel</button></form>
                 <?php endif; ?>
                 <?php if (in_array($appointment['status'], ['scheduled', 'confirmed'])): ?>
@@ -401,6 +401,8 @@ document.getElementById('rescheduleModal').addEventListener('click', function(ev
 .appointment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
 .appointment-actions form { margin: 0; }
 .appointment-action-button { min-height: 34px; padding: 7px 9px; font-size: 11px; white-space: nowrap; }
+.appointment-action-button.complete { background: #287a56; }
+.appointment-action-button.complete:hover { background: #216747; }
 .appointment-no-actions { display: inline-flex; align-items: center; gap: 6px; color: #7f8c8d; font-size: 11px; white-space: nowrap; }
 @media (max-width: 1150px) {
     .appointment-filter-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }

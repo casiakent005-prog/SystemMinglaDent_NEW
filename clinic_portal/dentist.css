@@ -81,6 +81,31 @@ body.dentist-portal .row-actions .button-link {
     font-size: 12px;
 }
 
+body.dentist-portal .schedule-row-actions {
+    gap: 7px;
+    min-width: 220px;
+}
+
+body.dentist-portal .schedule-row-actions form {
+    margin: 0;
+}
+
+body.dentist-portal .schedule-row-actions .button,
+body.dentist-portal .schedule-row-actions .button-link {
+    min-height: 34px;
+    padding: 7px 10px;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+body.dentist-portal .schedule-complete-button {
+    background: #287a56;
+}
+
+body.dentist-portal .schedule-complete-button:hover {
+    background: #216747;
+}
+
 body.dentist-portal .split-cards,
 body.dentist-portal .quick-grid {
     display: grid;

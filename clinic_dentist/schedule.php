@@ -3,6 +3,29 @@ require_once '../clinic_portal/bootstrap.php';
 require_once '../clinic_portal/layout.php';
 
 $context = clinicPortalRequireRoles(['dentist']);
+$message = '';
+$messageType = 'success';
+$csrfToken = clinicPortalCsrfToken();
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'complete_appointment') {
+    if (!clinicPortalVerifyCsrf()) {
+        http_response_code(419);
+        exit('Your session expired. Reload the page and try again.');
+    }
+
+    $appointmentId = (int) ($_POST['appointment_id'] ?? 0);
+    $updateStmt = $pdo->prepare("UPDATE appointments SET status = 'completed' WHERE appointment_id = ? AND clinic_id = ? AND staff_id = ? AND status = 'confirmed'");
+    $updateStmt->execute([$appointmentId, $context['clinic_id'], $context['staff_id']]);
+
+    if ($updateStmt->rowCount()) {
+        clinicPortalAudit($pdo, (int) $context['user_id'], (int) $context['clinic_id'], 'dentist.appointment_completed', 'appointment', $appointmentId);
+        $message = 'Appointment marked as completed.';
+    } else {
+        $message = 'This appointment is no longer available to complete.';
+        $messageType = 'error';
+    }
+}
+
 $requestedDate = $_GET['date'] ?? date('Y-m-d');
 $selected = DateTimeImmutable::createFromFormat('!Y-m-d', $requestedDate);
 if (!$selected || $selected->format('Y-m-d') !== $requestedDate) {
@@ -39,6 +62,7 @@ $weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 clinicPortalStart($context, 'My Schedule', 'schedule', clinicDentistNavigation());
 ?>
+<?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo clinicPortalEscape($message); ?></div><?php endif; ?>
 <section class="schedule-layout">
     <article class="card schedule-calendar">
         <div class="week-nav">
@@ -102,7 +126,7 @@ clinicPortalStart($context, 'My Schedule', 'schedule', clinicDentistNavigation()
                         <th>Contact Number</th>
                         <th>Service / Treatment</th>
                         <th>Appointment Status</th>
-                        <th>Action</th>
+                        <th>Actions</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -113,7 +137,17 @@ clinicPortalStart($context, 'My Schedule', 'schedule', clinicDentistNavigation()
                         <td><?php echo clinicPortalEscape($appointment['patient_phone'] ?: '—'); ?></td>
                         <td><?php echo clinicPortalEscape($appointment['service_name'] ?: 'Not specified'); ?></td>
                         <td><span class="badge <?php echo clinicPortalEscape($appointment['status']); ?>"><?php echo clinicPortalEscape($appointment['status']); ?></span></td>
-                        <td><a class="button-link secondary" href="records.php?patient_id=<?php echo (int) $appointment['patient_id']; ?>&appointment_id=<?php echo (int) $appointment['appointment_id']; ?>">View Details</a></td>
+                        <td><div class="row-actions schedule-row-actions">
+                            <a class="button-link secondary" href="records.php?patient_id=<?php echo (int) $appointment['patient_id']; ?>&appointment_id=<?php echo (int) $appointment['appointment_id']; ?>"><i class="fas fa-folder-open" aria-hidden="true"></i> View record</a>
+                            <?php if ($appointment['status'] === 'confirmed'): ?>
+                            <form method="post" onsubmit="return confirm('Mark this appointment as completed?');">
+                                <input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>">
+                                <input type="hidden" name="action" value="complete_appointment">
+                                <input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>">
+                                <button class="button schedule-complete-button" type="submit"><i class="fas fa-check" aria-hidden="true"></i> Mark complete</button>
+                            </form>
+                            <?php endif; ?>
+                        </div></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

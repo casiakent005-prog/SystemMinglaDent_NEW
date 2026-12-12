@@ -855,13 +855,25 @@ patientPortalStart($patient, 'Appointments', 'appointments');
     <?php if (!$appointments): ?><p class="empty-state">No appointments yet. Browse clinics to book a visit.</p><?php else: ?>
     <div class="table-wrap"><table class="patient-table"><thead><tr><th>Date</th><th>Time</th><th>Clinic</th><th>Service</th><th>Dentist</th><th>Status</th><th>Actions</th></tr></thead><tbody>
     <?php foreach ($appointments as $appointment): ?>
+        <?php
+        $statusValue = strtolower(trim((string) ($appointment['status'] ?? '')));
+        $statusLabels = [
+            'scheduled' => 'Awaiting confirmation',
+            'confirmed' => 'Confirmed',
+            'completed' => 'Completed',
+            'cancelled' => 'Cancelled',
+            'no-show' => 'No-show',
+        ];
+        $statusLabel = $statusLabels[$statusValue] ?? 'Awaiting confirmation';
+        $statusClass = array_key_exists($statusValue, $statusLabels) ? $statusValue : 'scheduled';
+        ?>
         <tr>
             <td><?php echo patientPortalEscape(date('M j, Y', strtotime($appointment['appointment_date']))); ?></td>
             <td><?php echo patientPortalEscape(date('g:i A', strtotime($appointment['appointment_date']))); ?></td>
             <td><?php echo patientPortalEscape($appointment['clinic_name']); ?></td>
             <td><?php echo patientPortalEscape($appointment['service_name'] ?: 'Visit'); ?></td>
             <td><?php echo patientPortalEscape($appointment['dentist_name'] ?: 'Not assigned'); ?></td>
-            <td><span class="badge <?php echo patientPortalEscape($appointment['status']); ?>"><?php echo patientPortalEscape($appointment['status']); ?></span></td>
+            <td><span class="badge appointment-status <?php echo patientPortalEscape($statusClass); ?>"><?php echo patientPortalEscape($statusLabel); ?></span></td>
             <td>
         <?php if ($appointment['status'] === 'scheduled' && strtotime($appointment['appointment_date']) > time() && $appointment['downpayment_pending']): ?>
         <span class="payment-pending-label">Downpayment checkout pending</span>
