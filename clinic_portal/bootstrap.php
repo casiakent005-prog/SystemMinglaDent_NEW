@@ -192,22 +192,34 @@ function clinicPortalQueueAppointmentNotice(PDO $pdo, array $patient, int $clini
         $message = "Your appointment at {$clinicName} on {$dateLabel} was cancelled.";
     } elseif ($type === 'confirmed') {
         $message = "Your appointment at {$clinicName} on {$dateLabel} has been confirmed.";
+    } elseif ($type === 'completed') {
+        $message = "Your appointment at {$clinicName} on {$dateLabel} has been successfully completed.";
     } else {
         $message = "Your appointment at {$clinicName} is scheduled for {$dateLabel}.";
     }
-    $recipients = [['email', $patient['email'] ?? null], ['sms', $patient['mobile_number'] ?? null]];
+    $recipients = [['email', $patient['email'] ?? null]];
+    if (in_array($type, ['confirmed', 'completed'], true)) {
+        $recipients[] = ['sms', $patient['mobile_number'] ?? null];
+    }
     $stmt = $pdo->prepare("INSERT INTO notification_queue (clinic_id, patient_user_id, appointment_id, channel, notification_type, recipient, message, send_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
-    $notificationType = $type === 'confirmed' ? 'confirmation' : $type;
+    $notificationType = $type === 'confirmed' ? 'confirmation' : ($type === 'completed' ? 'completion' : $type);
     $queuedNotifications = 0;
 
     foreach ($recipients as [$channel, $recipient]) {
         if ($recipient) {
+            if ($type === 'completed') {
+                $existingStmt = $pdo->prepare("SELECT notification_id FROM notification_queue WHERE appointment_id = ? AND channel = ? AND notification_type = 'completion' LIMIT 1");
+                $existingStmt->execute([$appointmentId, $channel]);
+                if ($existingStmt->fetchColumn()) {
+                    continue;
+                }
+            }
             $stmt->execute([$clinicId, $patient['user_id'] ?? null, $appointmentId, $channel, $notificationType, $recipient, $message, date('Y-m-d H:i:s')]);
             $queuedNotifications++;
         }
     }
 
-    $shouldQueueReminder = $type !== 'cancellation';
+    $shouldQueueReminder = in_array($type, ['confirmation', 'confirmed', 'reschedule'], true);
     if ($type === 'confirmed') {
         $reminderStmt = $pdo->prepare("SELECT notification_id FROM notification_queue WHERE appointment_id = ? AND notification_type = 'reminder' AND status IN ('pending', 'sent') LIMIT 1");
         $reminderStmt->execute([$appointmentId]);
@@ -218,7 +230,7 @@ function clinicPortalQueueAppointmentNotice(PDO $pdo, array $patient, int $clini
         $reminderAt = max(time(), strtotime($appointmentDate) - 86400);
         $reminderMessage = "Reminder: your appointment at {$clinicName} is on {$dateLabel}.";
         foreach ($recipients as [$channel, $recipient]) {
-            if ($recipient) {
+            if ($channel === 'email' && $recipient) {
                 $stmt->execute([$clinicId, $patient['user_id'] ?? null, $appointmentId, $channel, 'reminder', $recipient, $reminderMessage, date('Y-m-d H:i:s', $reminderAt)]);
             }
         }

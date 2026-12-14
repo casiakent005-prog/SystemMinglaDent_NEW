@@ -65,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 if (!$updateStmt->rowCount()) {
                                     throw new RuntimeException('Appointment status changed before it could be confirmed.');
                                 }
-                                $patientStmt = $pdo->prepare("SELECT p.user_id, p.email, COALESCE(pp.mobile_number, p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
+                                $patientStmt = $pdo->prepare("SELECT p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
                                 $patientStmt->execute([$currentAppointment['patient_id'], $clinicId]);
                                 $patient = $patientStmt->fetch();
                                 $queuedNotifications = 0;
@@ -108,14 +108,34 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $message = 'Appointment cancelled.';
         }
     } elseif ($action === 'complete') {
-        $stmt = $pdo->prepare("SELECT appointment_id FROM appointments WHERE appointment_id = ? AND clinic_id = ? AND status = 'confirmed' LIMIT 1");
-        $stmt->execute([$appointmentId, $clinicId]);
-        if ($stmt->fetch()) {
-            $pdo->prepare("UPDATE appointments SET status = 'completed' WHERE appointment_id = ? AND clinic_id = ?")->execute([$appointmentId, $clinicId]);
-            clinicPortalAudit($pdo, (int) $context['user_id'], $clinicId, 'clinic_admin.appointment_completed', 'appointment', $appointmentId);
-            $message = 'Appointment marked as completed.';
-        } else {
-            $message = 'Appointment not found or cannot be completed.';
+        try {
+            $pdo->beginTransaction();
+            $stmt = $pdo->prepare("SELECT a.appointment_id, a.patient_id, a.appointment_date, p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM appointments a LEFT JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE a.appointment_id = ? AND a.clinic_id = ? AND a.status = 'confirmed' LIMIT 1 FOR UPDATE");
+            $stmt->execute([$appointmentId, $clinicId]);
+            $appointment = $stmt->fetch();
+            if (!$appointment) {
+                $pdo->rollBack();
+                $message = 'Appointment not found or cannot be completed.';
+                $messageType = 'error';
+            } else {
+                $updateStmt = $pdo->prepare("UPDATE appointments SET status = 'completed' WHERE appointment_id = ? AND clinic_id = ? AND status = 'confirmed'");
+                $updateStmt->execute([$appointmentId, $clinicId]);
+                if (!$updateStmt->rowCount()) {
+                    throw new RuntimeException('Appointment status changed before it could be completed.');
+                }
+                $queuedNotifications = clinicPortalQueueAppointmentNotice($pdo, $appointment, $clinicId, $appointmentId, $appointment['appointment_date'], 'completed');
+                clinicPortalAudit($pdo, (int) $context['user_id'], $clinicId, 'clinic_admin.appointment_completed', 'appointment', $appointmentId);
+                $pdo->commit();
+                $message = !empty($appointment['mobile_number']) && $queuedNotifications > 0
+                    ? 'Appointment completed and patient notification queued.'
+                    : 'Appointment marked as completed; no patient mobile number is on file.';
+            }
+        } catch (Throwable $exception) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            error_log('Clinic admin appointment completion failed: ' . $exception->getMessage());
+            $message = 'Could not complete the appointment or queue its notification.';
             $messageType = 'error';
         }
     } elseif ($action === 'reschedule') {

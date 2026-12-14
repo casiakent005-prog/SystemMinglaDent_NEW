@@ -59,7 +59,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $stmt = $pdo->prepare("INSERT INTO appointments (clinic_id, patient_id, staff_id, service_id, appointment_date, appointment_end, quoted_amount, status, notes) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled', ?)");
                         $stmt->execute([$context['clinic_id'], $patientId, $staffId, $serviceId, $appointmentDate->format('Y-m-d H:i:s'), $appointmentEnd->format('Y-m-d H:i:s'), $service['amount'], $notes ?: null]);
                         $newAppointmentId = (int) $pdo->lastInsertId();
-                        $contactStmt = $pdo->prepare("SELECT p.user_id, p.email, COALESCE(pp.mobile_number, p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
+                        $contactStmt = $pdo->prepare("SELECT p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
                         $contactStmt->execute([$patientId, $context['clinic_id']]);
                         $patientContact = $contactStmt->fetch();
                         if ($patientContact) {
@@ -85,10 +85,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $appointmentId = (int) ($_POST['appointment_id'] ?? 0);
         $status = $_POST['status'] ?? '';
 
-        if (!in_array($status, ['scheduled', 'confirmed', 'completed', 'cancelled', 'no-show'], true)) {
+        if ($status === 'confirmed') {
+            $message = 'Only a clinic administrator can confirm appointments.';
+            $messageType = 'error';
+        } elseif (!in_array($status, ['scheduled', 'completed', 'cancelled', 'no-show'], true)) {
             $message = 'Choose a valid appointment status.';
             $messageType = 'error';
-        } elseif (in_array($status, ['scheduled', 'confirmed'], true)) {
+        } elseif ($status === 'scheduled') {
             $appointmentStmt = $pdo->prepare("SELECT staff_id FROM appointments WHERE appointment_id = ? AND clinic_id = ? LIMIT 1");
             $appointmentStmt->execute([$appointmentId, $context['clinic_id']]);
             $staffId = (int) $appointmentStmt->fetchColumn();
@@ -142,32 +145,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 $pdo->beginTransaction();
-                $stmt = $pdo->prepare("UPDATE appointments SET status = ? WHERE appointment_id = ? AND clinic_id = ?");
-                $stmt->execute([$status, $appointmentId, $context['clinic_id']]);
-                if ($status === 'completed') {
-                    $invoiceStmt = $pdo->prepare("SELECT a.appointment_id, a.clinic_id, a.patient_id, a.service_id, a.quoted_amount, s.service_name FROM appointments a LEFT JOIN services s ON s.service_id = a.service_id WHERE a.appointment_id = ? AND a.clinic_id = ? LIMIT 1");
-                    $invoiceStmt->execute([$appointmentId, $context['clinic_id']]);
-                    $appointment = $invoiceStmt->fetch();
-                    if ($appointment && $appointment['quoted_amount'] !== null) {
-                        $createInvoice = $pdo->prepare("INSERT IGNORE INTO clinic_invoices (clinic_id, patient_id, appointment_id, service_id, description, amount, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)");
-                        $createInvoice->execute([$appointment['clinic_id'], $appointment['patient_id'], $appointment['appointment_id'], $appointment['service_id'], $appointment['service_name'] ?: 'Dental appointment', $appointment['quoted_amount'], $context['user_id']]);
+                $currentStmt = $pdo->prepare("SELECT a.appointment_id, a.patient_id, a.appointment_date, a.status AS current_status, p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM appointments a LEFT JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE a.appointment_id = ? AND a.clinic_id = ? LIMIT 1 FOR UPDATE");
+                $currentStmt->execute([$appointmentId, $context['clinic_id']]);
+                $currentAppointment = $currentStmt->fetch();
+                if (!$currentAppointment) {
+                    $pdo->rollBack();
+                    $message = 'Appointment not found.';
+                    $messageType = 'error';
+                } else {
+                    $stmt = $pdo->prepare("UPDATE appointments SET status = ? WHERE appointment_id = ? AND clinic_id = ?");
+                    $stmt->execute([$status, $appointmentId, $context['clinic_id']]);
+                    if ($status === 'completed' && $currentAppointment['current_status'] !== 'completed') {
+                        clinicPortalQueueAppointmentNotice($pdo, $currentAppointment, (int) $context['clinic_id'], $appointmentId, $currentAppointment['appointment_date'], 'completed');
                     }
-                }
-                if ($status === 'cancelled') {
-                    $contactStmt = $pdo->prepare("SELECT a.appointment_id, a.clinic_id, a.appointment_date, p.user_id, p.email, COALESCE(pp.mobile_number, p.phone) AS mobile_number FROM appointments a INNER JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE a.appointment_id = ? AND a.clinic_id = ? LIMIT 1");
-                    $contactStmt->execute([$appointmentId, $context['clinic_id']]);
-                    $cancelledAppointment = $contactStmt->fetch();
-                    if ($cancelledAppointment) {
-                        clinicPortalQueueAppointmentNotice($pdo, $cancelledAppointment, $context['clinic_id'], $appointmentId, $cancelledAppointment['appointment_date'], 'cancellation');
+                    if ($status === 'completed') {
+                        $invoiceStmt = $pdo->prepare("SELECT a.appointment_id, a.clinic_id, a.patient_id, a.service_id, a.quoted_amount, s.service_name FROM appointments a LEFT JOIN services s ON s.service_id = a.service_id WHERE a.appointment_id = ? AND a.clinic_id = ? LIMIT 1");
+                        $invoiceStmt->execute([$appointmentId, $context['clinic_id']]);
+                        $appointment = $invoiceStmt->fetch();
+                        if ($appointment && $appointment['quoted_amount'] !== null) {
+                            $createInvoice = $pdo->prepare("INSERT IGNORE INTO clinic_invoices (clinic_id, patient_id, appointment_id, service_id, description, amount, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)");
+                            $createInvoice->execute([$appointment['clinic_id'], $appointment['patient_id'], $appointment['appointment_id'], $appointment['service_id'], $appointment['service_name'] ?: 'Dental appointment', $appointment['quoted_amount'], $context['user_id']]);
+                        }
                     }
+                    if ($status === 'cancelled' && $currentAppointment['current_status'] !== 'cancelled') {
+                        clinicPortalQueueAppointmentNotice($pdo, $currentAppointment, (int) $context['clinic_id'], $appointmentId, $currentAppointment['appointment_date'], 'cancellation');
+                    }
+                    clinicPortalAudit($pdo, (int) $context['user_id'], (int) $context['clinic_id'], 'assistant.appointment_status_updated', 'appointment', $appointmentId);
+                    $pdo->commit();
+                    $message = $status === 'completed' && $currentAppointment['current_status'] !== 'completed' && !empty($currentAppointment['mobile_number'])
+                        ? 'Appointment completed and patient notification queued.'
+                        : 'Appointment updated.';
                 }
-                $pdo->commit();
-                clinicPortalAudit($pdo, (int) $context['user_id'], (int) $context['clinic_id'], 'assistant.appointment_status_updated', 'appointment', $appointmentId);
-                $message = 'Appointment updated.';
             } catch (Throwable $exception) {
                 if ($pdo->inTransaction()) {
                     $pdo->rollBack();
                 }
+                error_log('Assistant appointment status update failed: ' . $exception->getMessage());
                 $message = 'Could not update the appointment.';
                 $messageType = 'error';
             }
@@ -238,7 +251,7 @@ clinicPortalStart($context, 'Appointments', 'appointments', $navigation);
                 <td><?php echo clinicPortalEscape($appointment['dentist_name'] ?: 'Unassigned'); ?></td>
                 <td><?php echo clinicPortalEscape($appointment['notes'] ?: ''); ?></td>
                 <td><span class="badge <?php echo clinicPortalEscape($appointment['status']); ?>"><?php echo clinicPortalEscape(ucfirst($appointment['status'])); ?></span></td>
-                <td><form method="post" class="actions"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="update_status"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><select name="status" aria-label="Appointment status"><?php foreach (['scheduled', 'confirmed', 'completed', 'cancelled', 'no-show'] as $status): ?><option value="<?php echo clinicPortalEscape($status); ?>" <?php echo $appointment['status'] === $status ? 'selected' : ''; ?>><?php echo clinicPortalEscape(ucfirst($status)); ?></option><?php endforeach; ?></select><button class="button secondary" type="submit">Save</button></form></td>
+                <td><form method="post" class="actions"><input type="hidden" name="csrf_token" value="<?php echo clinicPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="update_status"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><select name="status" aria-label="Appointment status"><?php if ($appointment['status'] === 'confirmed'): ?><option value="confirmed" selected disabled>Confirmed (clinic admin only)</option><?php endif; ?><?php foreach (['scheduled', 'completed', 'cancelled', 'no-show'] as $status): ?><option value="<?php echo clinicPortalEscape($status); ?>" <?php echo $appointment['status'] === $status ? 'selected' : ''; ?>><?php echo clinicPortalEscape(ucfirst($status)); ?></option><?php endforeach; ?></select><button class="button secondary" type="submit">Save</button></form></td>
             </tr>
         <?php endforeach; ?></tbody>
     </table></div>

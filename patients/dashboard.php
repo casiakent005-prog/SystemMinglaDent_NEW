@@ -71,13 +71,14 @@ patientPortalStart($patient, 'My Dashboard', 'dashboard');
     <div class="table-wrap"><table class="patient-table">
         <thead><tr><th>Date</th><th>Time</th><th>Clinic</th><th>Service</th><th>Dentist</th><th>Status</th></tr></thead>
         <tbody><?php foreach ($appointments as $appointment): ?>
+            <?php $statusLabel = $appointment['status'] === 'confirmed' ? 'Confirmed' : 'Awaiting confirmation'; ?>
             <tr>
                 <td><?php echo patientPortalEscape(date('M j, Y', strtotime($appointment['appointment_date']))); ?></td>
                 <td><?php echo patientPortalEscape(date('g:i A', strtotime($appointment['appointment_date']))); ?></td>
                 <td><?php echo patientPortalEscape($appointment['clinic_name']); ?></td>
                 <td><?php echo patientPortalEscape($appointment['service_name'] ?: 'To be confirmed'); ?></td>
                 <td><?php echo patientPortalEscape($appointment['dentist_name'] ?: 'To be confirmed'); ?></td>
-                <td><span class="badge <?php echo patientPortalEscape($appointment['status']); ?>"><?php echo patientPortalEscape($appointment['status']); ?></span></td>
+                <td><span class="badge <?php echo patientPortalEscape($appointment['status']); ?>"><?php echo patientPortalEscape($statusLabel); ?></span></td>
             </tr>
         <?php endforeach; ?></tbody>
     </table></div>

@@ -285,15 +285,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pendingPaymentStmt->execute([$appointmentId]);
         $pendingPayment = (bool) $pendingPaymentStmt->fetchColumn();
 
-        $existingVisitStmt = $pdo->prepare("SELECT appointment_date FROM appointments WHERE appointment_id = ? AND clinic_id = ? AND status = 'scheduled' LIMIT 1");
+        $existingVisitStmt = $pdo->prepare("SELECT a.appointment_date, EXISTS (SELECT 1 FROM clinic_payments cp WHERE cp.appointment_id = a.appointment_id AND cp.notes LIKE 'Appointment downpayment:%' AND cp.payment_status = 'paid') AS downpayment_paid FROM appointments a WHERE a.appointment_id = ? AND a.clinic_id = ? AND a.status = 'scheduled' LIMIT 1");
         $existingVisitStmt->execute([$appointmentId, $clinicId]);
-        $existingVisit = $existingVisitStmt->fetchColumn();
+        $existingVisit = $existingVisitStmt->fetch();
         $noticeHours = (int) $bookingPolicy['reschedule_notice_hours'];
-        $noticeBlocked = $existingVisit && $noticeHours > 0 && strtotime((string) $existingVisit) < time() + ($noticeHours * 3600);
+        $existingVisitIsPast = $existingVisit && strtotime($existingVisit['appointment_date']) <= time();
+        $noticeBlocked = $existingVisit && !$existingVisitIsPast && $noticeHours > 0 && strtotime($existingVisit['appointment_date']) < time() + ($noticeHours * 3600);
         $chosenDateClosed = $appointmentDate ? patientPortalClinicIsClosed($pdo, $clinicId, $appointmentDate->format('Y-m-d')) : false;
 
         if ($pendingPayment) {
             $message = 'This appointment cannot be rescheduled while its downpayment checkout is pending.';
+            $messageType = 'error';
+        } elseif (!$existingVisit || ($existingVisitIsPast && !$existingVisit['downpayment_paid'])) {
+            $message = 'That appointment can no longer be rescheduled.';
             $messageType = 'error';
         } elseif ($noticeBlocked) {
             $message = 'This clinic requires rescheduling at least ' . $noticeHours . ' hours before the visit.';
@@ -362,7 +366,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $message = 'That time slot has just reached capacity. Choose another available slot.';
                     $messageType = 'error';
                 } elseif ($action === 'reschedule') {
-                    $updateStmt = $pdo->prepare("UPDATE appointments SET staff_id = ?, service_id = ?, appointment_date = ?, appointment_end = ?, quoted_amount = ? WHERE appointment_id = ? AND clinic_id = ? AND patient_id = ? AND status = 'scheduled' AND appointment_date > NOW()");
+                    $updateStmt = $pdo->prepare("UPDATE appointments SET staff_id = ?, service_id = ?, appointment_date = ?, appointment_end = ?, quoted_amount = ? WHERE appointment_id = ? AND clinic_id = ? AND patient_id = ? AND status = 'scheduled'");
                     $updateStmt->execute([$staffId, $serviceId, $appointmentDate->format('Y-m-d H:i:s'), $appointmentEnd->format('Y-m-d H:i:s'), $service['amount'], $appointmentId, $clinicId, $clinicPatientId]);
                     if (!$updateStmt->rowCount()) {
                         throw new RuntimeException('This appointment can no longer be rescheduled.');
@@ -370,7 +374,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->commit();
                     clinicPortalQueueAppointmentNotice($pdo, $patient, $clinicId, $appointmentId, $appointmentDate->format('Y-m-d H:i:s'), 'reschedule');
                     clinicPortalAudit($pdo, (int) $patient['user_id'], $clinicId, 'patient.appointment_rescheduled', 'appointment', $appointmentId);
-                    $message = 'Your appointment was rescheduled.';
+                    $message = 'Your appointment was rescheduled. Any payment already made remains attached; no additional payment is required.';
                 }
             } catch (Throwable $exception) {
                 if ($pdo->inTransaction()) {
@@ -396,7 +400,7 @@ $selectedClinicId = (int) ($_POST['clinic_id'] ?? $_GET['clinic_id'] ?? 0);
 $rescheduleId = (int) ($_POST['appointment_id'] ?? $_GET['reschedule'] ?? 0);
 $rescheduleAppointment = null;
 if ($rescheduleId > 0) {
-    $stmt = $pdo->prepare("SELECT a.appointment_id, a.clinic_id, a.staff_id, a.service_id, a.appointment_date FROM appointments a INNER JOIN patients p ON p.patient_id = a.patient_id INNER JOIN clinics c ON c.clinic_id = a.clinic_id WHERE a.appointment_id = ? AND p.user_id = ? AND a.status = 'scheduled' AND a.appointment_date > NOW() AND c.status = 'approved' AND c.listing_status = 'published' AND NOT EXISTS (SELECT 1 FROM clinic_payments cp WHERE cp.appointment_id = a.appointment_id AND cp.notes LIKE 'Appointment downpayment:%' AND cp.payment_status = 'pending') LIMIT 1");
+    $stmt = $pdo->prepare("SELECT a.appointment_id, a.clinic_id, a.staff_id, a.service_id, a.appointment_date FROM appointments a INNER JOIN patients p ON p.patient_id = a.patient_id INNER JOIN clinics c ON c.clinic_id = a.clinic_id WHERE a.appointment_id = ? AND p.user_id = ? AND a.status = 'scheduled' AND (a.appointment_date > NOW() OR EXISTS (SELECT 1 FROM clinic_payments paid_cp WHERE paid_cp.appointment_id = a.appointment_id AND paid_cp.notes LIKE 'Appointment downpayment:%' AND paid_cp.payment_status = 'paid')) AND c.status = 'approved' AND c.listing_status = 'published' AND NOT EXISTS (SELECT 1 FROM clinic_payments pending_cp WHERE pending_cp.appointment_id = a.appointment_id AND pending_cp.notes LIKE 'Appointment downpayment:%' AND pending_cp.payment_status = 'pending') LIMIT 1");
     $stmt->execute([$rescheduleId, $patient['user_id']]);
     $rescheduleAppointment = $stmt->fetch();
     if ($rescheduleAppointment) {
@@ -436,7 +440,7 @@ if ($selectedClinicId > 0) {
     }
 }
 
-$stmt = $pdo->prepare("SELECT a.appointment_id, a.clinic_id, a.patient_id, a.staff_id, a.service_id, a.appointment_date, a.appointment_end, a.status, c.clinic_name, s.service_name, au.name AS dentist_name, EXISTS (SELECT 1 FROM clinic_payments cp WHERE cp.appointment_id = a.appointment_id AND cp.notes LIKE 'Appointment downpayment:%' AND cp.payment_status = 'pending') AS downpayment_pending FROM appointments a INNER JOIN patients p ON p.patient_id = a.patient_id INNER JOIN clinics c ON c.clinic_id = a.clinic_id LEFT JOIN services s ON s.service_id = a.service_id LEFT JOIN clinic_staff cs ON cs.staff_id = a.staff_id LEFT JOIN auth_users au ON au.id = cs.user_id WHERE p.user_id = ? ORDER BY a.appointment_date DESC LIMIT 50");
+$stmt = $pdo->prepare("SELECT a.appointment_id, a.clinic_id, a.patient_id, a.staff_id, a.service_id, a.appointment_date, a.appointment_end, a.status, c.clinic_name, s.service_name, au.name AS dentist_name, EXISTS (SELECT 1 FROM clinic_payments cp WHERE cp.appointment_id = a.appointment_id AND cp.notes LIKE 'Appointment downpayment:%' AND cp.payment_status = 'pending') AS downpayment_pending, EXISTS (SELECT 1 FROM clinic_payments paid_cp WHERE paid_cp.appointment_id = a.appointment_id AND paid_cp.notes LIKE 'Appointment downpayment:%' AND paid_cp.payment_status = 'paid') AS downpayment_paid FROM appointments a INNER JOIN patients p ON p.patient_id = a.patient_id INNER JOIN clinics c ON c.clinic_id = a.clinic_id LEFT JOIN services s ON s.service_id = a.service_id LEFT JOIN clinic_staff cs ON cs.staff_id = a.staff_id LEFT JOIN auth_users au ON au.id = cs.user_id WHERE p.user_id = ? ORDER BY a.appointment_date DESC LIMIT 50");
 $stmt->execute([$patient['user_id']]);
 $appointments = $stmt->fetchAll();
 $csrfToken = patientPortalCsrfToken();
@@ -445,7 +449,10 @@ patientPortalStart($patient, 'Appointments', 'appointments');
 ?>
 <?php if ($message): ?><div class="notice <?php echo $messageType === 'error' ? 'error' : ''; ?>"><?php echo patientPortalEscape($message); ?></div><?php endif; ?>
 <section class="card">
-    <?php if ($bookingReview): ?>
+    <?php if ($rescheduleId > 0 && !$rescheduleAppointment): ?>
+        <p class="empty-state">That appointment can no longer be rescheduled. Return to your appointments to choose another option.</p>
+        <a class="button-link secondary" href="appointments.php">Back to appointments</a>
+    <?php elseif ($bookingReview): ?>
         <div class="booking-heading">
             <div><h3>Confirm and pay</h3><p>Review your appointment and pay the required downpayment to complete your booking.</p></div>
         </div>
@@ -496,7 +503,12 @@ patientPortalStart($patient, 'Appointments', 'appointments');
         </div>
     <?php else: ?>
         <div class="booking-heading">
-            <div><h3>Book an appointment</h3><p>Choose the clinic, dentist, and service. Open slots follow that dentist's schedule and the clinic's remaining capacity.</p></div>
+            <div>
+                <h3><?php echo $rescheduleAppointment ? 'Reschedule appointment' : 'Book an appointment'; ?></h3>
+                <p><?php echo $rescheduleAppointment
+                    ? 'Choose a new date and time. This updates your existing appointment; no new checkout or payment will be created.'
+                    : "Choose the clinic, dentist, and service. Open slots follow that dentist's schedule and the clinic's remaining capacity."; ?></p>
+            </div>
         </div>
         <form method="get" class="clinic-picker">
             <select name="clinic_id" required aria-label="Clinic"><option value="">Choose a clinic</option><?php foreach ($clinics as $clinic): ?><option value="<?php echo (int) $clinic['clinic_id']; ?>" <?php echo $selectedClinicId === (int) $clinic['clinic_id'] ? 'selected' : ''; ?>><?php echo patientPortalEscape($clinic['clinic_name']); ?></option><?php endforeach; ?></select>
@@ -877,10 +889,12 @@ patientPortalStart($patient, 'Appointments', 'appointments');
             <td>
         <?php if ($appointment['status'] === 'scheduled' && strtotime($appointment['appointment_date']) > time() && $appointment['downpayment_pending']): ?>
         <span class="payment-pending-label">Downpayment checkout pending</span>
-        <?php elseif ($appointment['status'] === 'scheduled' && strtotime($appointment['appointment_date']) > time()): ?>
+        <?php elseif ($appointment['status'] === 'scheduled' && (strtotime($appointment['appointment_date']) > time() || $appointment['downpayment_paid'])): ?>
         <div class="row-actions">
             <a class="button-link secondary" href="appointments.php?clinic_id=<?php echo (int) $appointment['clinic_id']; ?>&reschedule=<?php echo (int) $appointment['appointment_id']; ?>">Reschedule</a>
+            <?php if (strtotime($appointment['appointment_date']) > time()): ?>
             <form method="post"><input type="hidden" name="csrf_token" value="<?php echo patientPortalEscape($csrfToken); ?>"><input type="hidden" name="action" value="cancel"><input type="hidden" name="appointment_id" value="<?php echo (int) $appointment['appointment_id']; ?>"><button class="button danger" type="submit">Cancel</button></form>
+            <?php endif; ?>
         </div>
         <?php else: ?>—<?php endif; ?>
             </td>

@@ -6,6 +6,7 @@ if (!str_ends_with($pdo->query('SELECT DATABASE()')->fetchColumn(), '_test')) {
     fwrite(STDERR, "Refusing to run outside an isolated *_test database.\n"); exit(1);
 }
 session_write_close();
+require_once __DIR__ . '/../clinic_portal/bootstrap.php';
 $baseUrl = getenv('MINGLADENT_TEST_URL') ?: 'http://localhost:8080';
 $prefix = 'r' . bin2hex(random_bytes(5));
 $passed = 0;
@@ -211,6 +212,7 @@ try {
     $owner->submit('clinic_portal/manage_clinic.php', ['action' => 'save_service', 'service_name' => "$prefix Cleaning", 'description' => 'Test', 'duration' => '30', 'amount' => '500']);
     $service = row('SELECT * FROM services WHERE clinic_id = ? ORDER BY service_id DESC LIMIT 1', [$clinicRow['clinic_id']]);
     check($service !== null, 'Approved owner can configure an actual bookable service');
+    $serviceFee = row('SELECT amount FROM service_fees WHERE clinic_id = ? AND service_id = ? ORDER BY updated_at DESC, fee_id DESC LIMIT 1', [$clinicRow['clinic_id'], $service['service_id']]);
     $secondOwner->submit('clinic_portal/manage_clinic.php', ['action' => 'save_service', 'service_name' => "$prefix Other Service", 'description' => 'Private other service', 'duration' => '30', 'amount' => '600']);
     $otherService = row('SELECT * FROM services WHERE clinic_id = ? ORDER BY service_id DESC LIMIT 1', [$otherClinic['clinic_id']]);
     $owner->submit('clinic_admin/services.php', ['action' => 'edit_service', 'service_id' => $otherService['service_id'], 'clinic_id' => $otherClinic['clinic_id'], 'service_name' => 'Hijacked', 'description' => 'Hijacked', 'duration' => '20']);
@@ -218,9 +220,134 @@ try {
     $bookingPage = $patient->request('patients/appointments.php?clinic_id=' . $clinicRow['clinic_id']);
     check(str_contains($bookingPage['body'], 'value="' . $membership['staff_id'] . '"'), 'Practicing owner is offered in the appointment dentist picker');
     $date = (new DateTimeImmutable('+3 days'))->setTime(10, 0)->format('Y-m-d\TH:i');
-    $patient->submit('patients/appointments.php', ['action' => 'book', 'clinic_id' => $clinicRow['clinic_id'], 'service_id' => $service['service_id'], 'staff_id' => $membership['staff_id'], 'appointment_date' => $date]);
+    $patient->submit('patients/appointments.php', ['action' => 'review_booking', 'clinic_id' => $clinicRow['clinic_id'], 'service_id' => $service['service_id'], 'staff_id' => $membership['staff_id'], 'appointment_date' => $date]);
+    $checkoutFields = [
+        'csrf_token' => $patient->csrf('patients/appointments.php?clinic_id=' . $clinicRow['clinic_id']),
+        'appointment_booking' => '1',
+        'clinic_id' => $clinicRow['clinic_id'],
+        'service_id' => $service['service_id'],
+        'staff_id' => $membership['staff_id'],
+        'appointment_date' => $date,
+        'expected_duration' => $service['duration'],
+        'expected_amount' => $serviceFee['amount'],
+    ];
+    $patient->request('patients/checkout.php', $checkoutFields);
     $appointment = row('SELECT a.* FROM appointments a JOIN patients p ON p.patient_id = a.patient_id WHERE p.user_id = ? AND a.clinic_id = ?', [$patientRow['id'], $clinicRow['clinic_id']]);
     check($appointment && $appointment['staff_id'] === $membership['staff_id'], 'Patient can book the owner as dentist using the same staff membership');
+    $pdo->prepare("UPDATE clinic_payments SET payment_status = 'paid' WHERE appointment_id = ? AND notes LIKE 'Appointment downpayment:%'")->execute([$appointment['appointment_id']]);
+    $pdo->prepare("UPDATE appointments SET appointment_date = DATE_SUB(NOW(), INTERVAL 1 HOUR), appointment_end = DATE_SUB(NOW(), INTERVAL 30 MINUTE) WHERE appointment_id = ?")->execute([$appointment['appointment_id']]);
+    $rescheduledDate = '';
+    $searchMonths = [
+        (new DateTimeImmutable('first day of this month'))->format('Y-m'),
+        (new DateTimeImmutable('first day of next month'))->format('Y-m'),
+    ];
+    foreach ($searchMonths as $month) {
+        $availabilityUrl = 'patients/appointments.php?availability=1&clinic_id=' . $clinicRow['clinic_id']
+            . '&service_id=' . $service['service_id'] . '&staff_id=' . $membership['staff_id']
+            . '&month=' . $month . '&exclude=' . $appointment['appointment_id'];
+        $availability = json_decode($patient->request($availabilityUrl)['body'], true);
+        foreach ($availability['slots'] ?? [] as $day => $slots) {
+            foreach ($slots as $slot) {
+                $candidate = $day . 'T' . substr($slot['start'], 0, 5);
+                if ($slot['available'] && $candidate !== $date) {
+                    $rescheduledDate = $candidate;
+                    break 3;
+                }
+            }
+        }
+    }
+    check($rescheduledDate !== '', 'Paid appointment has another available reschedule slot');
+    $patientAppointments = $patient->request('patients/appointments.php');
+    check(str_contains($patientAppointments['body'], 'reschedule=' . $appointment['appointment_id']), 'Paid awaiting appointment remains reschedulable after its original time');
+    $reschedulePage = $patient->request('patients/appointments.php?clinic_id=' . $clinicRow['clinic_id'] . '&reschedule=' . $appointment['appointment_id']);
+    check(str_contains($reschedulePage['body'], 'no new checkout or payment will be created') && str_contains($reschedulePage['body'], 'value="reschedule"') && !str_contains($reschedulePage['body'], 'Confirm and pay'), 'Reschedule flow keeps paid appointment out of checkout');
+    $paymentCountStatement = $pdo->prepare("SELECT COUNT(*) FROM clinic_payments WHERE appointment_id = ? AND notes LIKE 'Appointment downpayment:%'");
+    $paymentCountStatement->execute([$appointment['appointment_id']]);
+    $paymentCountBefore = (int) $paymentCountStatement->fetchColumn();
+    $rescheduleResponse = $patient->submit('patients/appointments.php', [
+        'action' => 'reschedule',
+        'appointment_id' => $appointment['appointment_id'],
+        'clinic_id' => $clinicRow['clinic_id'],
+        'service_id' => $service['service_id'],
+        'staff_id' => $membership['staff_id'],
+        'appointment_date' => $rescheduledDate,
+    ]);
+    $rescheduledAppointment = row('SELECT appointment_date, status FROM appointments WHERE appointment_id = ?', [$appointment['appointment_id']]);
+    $paymentAfterReschedule = row("SELECT payment_status FROM clinic_payments WHERE appointment_id = ? AND notes LIKE 'Appointment downpayment:%' LIMIT 1", [$appointment['appointment_id']]);
+    $paymentCountStatement->execute([$appointment['appointment_id']]);
+    check($rescheduledAppointment['appointment_date'] === str_replace('T', ' ', $rescheduledDate) . ':00'
+        && $rescheduledAppointment['status'] === 'scheduled'
+        && str_contains($rescheduleResponse['body'], 'no additional payment is required')
+        && $paymentAfterReschedule['payment_status'] === 'paid'
+        && (int) $paymentCountStatement->fetchColumn() === $paymentCountBefore, 'Rescheduling keeps the paid appointment without creating another downpayment');
+    $appointmentsPage = $patient->request('patients/appointments.php');
+    check(str_contains($appointmentsPage['body'], 'Awaiting confirmation'), 'New patient appointment is shown as awaiting confirmation');
+    $dentist->submit('clinic_dentist/schedule.php', ['action' => 'confirm_appointment', 'appointment_id' => $appointment['appointment_id']]);
+    check(row('SELECT status FROM appointments WHERE appointment_id = ?', [$appointment['appointment_id']])['status'] === 'scheduled', 'Dentist cannot confirm an appointment assigned to someone else');
+    $dentistAppointmentDate = (new DateTimeImmutable('+40 days'))->setTime(10, 0);
+    $dentistAppointmentEnd = $dentistAppointmentDate->modify('+' . (int) $service['duration'] . ' minutes');
+    $pdo->prepare("INSERT INTO appointments (clinic_id, patient_id, staff_id, service_id, appointment_date, appointment_end, quoted_amount, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'scheduled')")->execute([
+        $clinicRow['clinic_id'],
+        $appointment['patient_id'],
+        $staff['staff_id'],
+        $service['service_id'],
+        $dentistAppointmentDate->format('Y-m-d H:i:s'),
+        $dentistAppointmentEnd->format('Y-m-d H:i:s'),
+        $serviceFee['amount'],
+    ]);
+    $dentistAppointmentId = (int) $pdo->lastInsertId();
+    $pendingContact = row("SELECT p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ?", [$appointment['patient_id']]);
+    $pdo->beginTransaction();
+    clinicPortalQueueAppointmentNotice($pdo, $pendingContact, (int) $clinicRow['clinic_id'], $dentistAppointmentId, $dentistAppointmentDate->format('Y-m-d H:i:s'), 'confirmation');
+    $pendingSmsCount = (int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'sms'", [$dentistAppointmentId])['total'];
+    $pendingEmailCount = (int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'email'", [$dentistAppointmentId])['total'];
+    $pdo->rollBack();
+    check($pendingSmsCount === 0 && $pendingEmailCount > 0, 'Awaiting appointment keeps the scheduled email notice but does not queue SMS');
+    $dentistSchedulePage = $dentist->request('clinic_dentist/schedule.php?date=' . $dentistAppointmentDate->format('Y-m-d'));
+    check(str_contains($dentistSchedulePage['body'], 'Confirm appointment'), 'Assigned dentist sees confirmation action on their schedule');
+    $dentist->submit('clinic_dentist/schedule.php', ['action' => 'confirm_appointment', 'appointment_id' => $dentistAppointmentId]);
+    check(row('SELECT status FROM appointments WHERE appointment_id = ?', [$dentistAppointmentId])['status'] === 'confirmed', 'Assigned dentist can confirm their appointment');
+    $registeredMobile = row("SELECT COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ?", [$appointment['patient_id']])['mobile_number'];
+    $confirmationSms = row("SELECT recipient, message FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'confirmation' ORDER BY notification_id DESC LIMIT 1", [$dentistAppointmentId]);
+    check($confirmationSms && $confirmationSms['recipient'] === $registeredMobile
+        && str_contains($confirmationSms['message'], $clinicData['clinic_name'])
+        && str_contains($confirmationSms['message'], date('M j, Y g:i A', strtotime($dentistAppointmentDate->format('Y-m-d H:i:s'))))
+        && str_contains($confirmationSms['message'], 'has been confirmed'), 'Dentist confirmation queues an SMS to the registered mobile with clinic and appointment details');
+    $confirmationSmsCount = (int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'confirmation'", [$dentistAppointmentId])['total'];
+    $dentist->submit('clinic_dentist/schedule.php', ['action' => 'confirm_appointment', 'appointment_id' => $dentistAppointmentId]);
+    check((int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'confirmation'", [$dentistAppointmentId])['total'] === $confirmationSmsCount, 'Repeating confirmation does not queue a duplicate SMS');
+    $dentist->submit('clinic_dentist/schedule.php', ['action' => 'complete_appointment', 'appointment_id' => $dentistAppointmentId]);
+    check(row('SELECT status FROM appointments WHERE appointment_id = ?', [$dentistAppointmentId])['status'] === 'completed', 'Assigned dentist can complete their appointment');
+    $completionSms = row("SELECT recipient, message FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'completion' ORDER BY notification_id DESC LIMIT 1", [$dentistAppointmentId]);
+    check($completionSms && $completionSms['recipient'] === $registeredMobile
+        && str_contains($completionSms['message'], $clinicData['clinic_name'])
+        && str_contains($completionSms['message'], date('M j, Y g:i A', strtotime($dentistAppointmentDate->format('Y-m-d H:i:s'))))
+        && str_contains($completionSms['message'], 'successfully completed'), 'Dentist completion queues an SMS to the registered mobile');
+    $completionSmsCount = (int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'completion'", [$dentistAppointmentId])['total'];
+    $dentist->submit('clinic_dentist/schedule.php', ['action' => 'complete_appointment', 'appointment_id' => $dentistAppointmentId]);
+    check((int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'completion'", [$dentistAppointmentId])['total'] === $completionSmsCount, 'Repeating completion does not queue a duplicate SMS');
+    check(str_contains($patient->request('patients/appointments.php')['body'], '>Confirmed</span>'), 'Dentist confirmation is visible in the patient appointment list');
+    $dentistAllAppointmentsPage = $dentist->request('clinic_dentist/schedule.php?date=' . date('Y-m-d'));
+    check(str_contains($dentistAllAppointmentsPage['body'], 'All my appointments') && str_contains($dentistAllAppointmentsPage['body'], $patientRow['name']), 'Dentist can track assigned patients across all appointment dates');
+    $assistant->submit('clinic_assistant/appointments.php', ['action' => 'update_status', 'appointment_id' => $appointment['appointment_id'], 'status' => 'confirmed']);
+    check(row('SELECT status FROM appointments WHERE appointment_id = ?', [$appointment['appointment_id']])['status'] === 'scheduled', 'Assistant cannot confirm an appointment');
+    $owner->submit('clinic_admin/appointments.php', ['action' => 'confirm', 'appointment_id' => $appointment['appointment_id']]);
+    check(row('SELECT status FROM appointments WHERE appointment_id = ?', [$appointment['appointment_id']])['status'] === 'confirmed', 'Clinic administrator can confirm an appointment');
+    $adminConfirmationSms = row("SELECT recipient, message FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'confirmation' ORDER BY notification_id DESC LIMIT 1", [$appointment['appointment_id']]);
+    check($adminConfirmationSms && $adminConfirmationSms['recipient'] === $registeredMobile
+        && str_contains($adminConfirmationSms['message'], $clinicData['clinic_name'])
+        && str_contains($adminConfirmationSms['message'], 'has been confirmed'), 'Clinic admin confirmation queues an SMS to the registered mobile');
+    $appointmentsPage = $patient->request('patients/appointments.php');
+    $patientDashboard = $patient->request('patients/dashboard.php');
+    check(str_contains($appointmentsPage['body'], '>Confirmed</span>') && str_contains($patientDashboard['body'], '>Confirmed</span>'), 'Confirmed appointment is shown as confirmed in patient pages');
+    $adminCompletionSmsCountBefore = (int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'completion'", [$appointment['appointment_id']])['total'];
+    $owner->submit('clinic_admin/appointments.php', ['action' => 'complete', 'appointment_id' => $appointment['appointment_id']]);
+    $adminCompletionSms = row("SELECT recipient, message FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'completion' ORDER BY notification_id DESC LIMIT 1", [$appointment['appointment_id']]);
+    check(row('SELECT status FROM appointments WHERE appointment_id = ?', [$appointment['appointment_id']])['status'] === 'completed'
+        && $adminCompletionSms && $adminCompletionSms['recipient'] === $registeredMobile
+        && str_contains($adminCompletionSms['message'], 'successfully completed'), 'Clinic admin completion queues an SMS to the registered mobile');
+    $owner->submit('clinic_admin/appointments.php', ['action' => 'complete', 'appointment_id' => $appointment['appointment_id']]);
+    check((int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'completion'", [$appointment['appointment_id']])['total'] === $adminCompletionSmsCountBefore + 1, 'Repeating clinic admin completion does not queue a duplicate SMS');
     $owner->submit('clinic_dentist/records.php', ['action' => 'create', 'patient_id' => $appointment['patient_id'], 'appointment_id' => $appointment['appointment_id'], 'diagnosis' => $prefix . ' private diagnosis']);
     check(row('SELECT * FROM dental_records WHERE clinic_id = ? AND dentist_user_id = ?', [$clinicRow['clinic_id'], $ownerRow['id']]) !== null, 'Practicing owner saves dental care under the same account');
     $foreignRecord = $secondOwner->request('clinic_dentist/records.php?patient_id=' . $appointment['patient_id']);

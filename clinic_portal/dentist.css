@@ -102,7 +102,15 @@ body.dentist-portal .schedule-complete-button {
     background: #287a56;
 }
 
+body.dentist-portal .schedule-confirm-button {
+    background: #287a56;
+}
+
 body.dentist-portal .schedule-complete-button:hover {
+    background: #216747;
+}
+
+body.dentist-portal .schedule-confirm-button:hover {
     background: #216747;
 }
 
