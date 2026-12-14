@@ -42,6 +42,44 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $messageType = 'error';
             }
         }
+    } elseif ($action === 'send_notification') {
+        $selectedPatientId = (int) ($_POST['patient_id'] ?? 0);
+        $notificationMessage = $_POST['notification_message'] ?? null;
+
+        if (!is_string($notificationMessage) || trim($notificationMessage) === '') {
+            $message = 'Enter a message to send to the patient.';
+            $messageType = 'error';
+        } else {
+            $patientStmt = $pdo->prepare("SELECT p.user_id, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
+            $patientStmt->execute([$selectedPatientId, $clinicId]);
+            $patientContact = $patientStmt->fetch();
+
+            if (!$patientContact || empty($patientContact['mobile_number'])) {
+                $message = 'This patient does not have a mobile number on file.';
+                $messageType = 'error';
+            } else {
+                try {
+                    $pdo->beginTransaction();
+                    $notificationStmt = $pdo->prepare("INSERT INTO notification_queue (clinic_id, patient_user_id, appointment_id, channel, notification_type, recipient, message, send_at) VALUES (?, ?, NULL, 'sms', 'custom', ?, ?, NOW())");
+                    $notificationStmt->execute([
+                        $clinicId,
+                        $patientContact['user_id'] ?: null,
+                        $patientContact['mobile_number'],
+                        $notificationMessage,
+                    ]);
+                    clinicPortalAudit($pdo, (int) $context['user_id'], $clinicId, 'clinic_admin.patient_notification_queued', 'patient', $selectedPatientId);
+                    $pdo->commit();
+                    $message = 'Patient SMS notification queued.';
+                } catch (Throwable $exception) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    error_log('Clinic admin patient notification queue failed: ' . $exception->getMessage());
+                    $message = 'Could not queue the patient notification.';
+                    $messageType = 'error';
+                }
+            }
+        }
     }
 }
 
@@ -65,7 +103,7 @@ $appointmentHistory = [];
 $paymentHistory = [];
 
 if ($selectedPatientId > 0) {
-    $patientStmt = $pdo->prepare("SELECT * FROM patients WHERE patient_id = ? AND clinic_id = ? LIMIT 1");
+    $patientStmt = $pdo->prepare("SELECT p.*, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
     $patientStmt->execute([$selectedPatientId, $clinicId]);
     $selectedPatient = $patientStmt->fetch();
 
@@ -128,13 +166,26 @@ clinicAdminStart($context, 'Patients', 'patients');
 <section class="card">
     <h3>Patient Details: <?php echo htmlspecialchars($selectedPatient['name'], ENT_QUOTES, 'UTF-8'); ?></h3>
     <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 15px; margin-bottom: 20px;">
-        <div><strong>Phone:</strong> <?php echo htmlspecialchars($selectedPatient['phone'], ENT_QUOTES, 'UTF-8'); ?></div>
+        <div><strong>Phone:</strong> <?php echo htmlspecialchars($selectedPatient['mobile_number'], ENT_QUOTES, 'UTF-8'); ?></div>
         <div><strong>Email:</strong> <?php echo htmlspecialchars($selectedPatient['email'] ?? 'Not provided', ENT_QUOTES, 'UTF-8'); ?></div>
         <div><strong>Address:</strong> <?php echo htmlspecialchars($selectedPatient['address'] ?? 'Not provided', ENT_QUOTES, 'UTF-8'); ?></div>
         <div><strong>Date of birth:</strong> <?php echo $selectedPatient['date_of_birth'] ? htmlspecialchars(date('M j, Y', strtotime($selectedPatient['date_of_birth'])), ENT_QUOTES, 'UTF-8') : 'Not provided'; ?></div>
         <div><strong>Emergency contact:</strong> <?php echo htmlspecialchars($selectedPatient['emergency_contact_name'] ?? 'Not provided', ENT_QUOTES, 'UTF-8'); ?> (<?php echo htmlspecialchars($selectedPatient['emergency_contact_phone'] ?? '', ENT_QUOTES, 'UTF-8'); ?>)</div>
         <div><strong>Registered:</strong> <?php echo htmlspecialchars(date('M j, Y g:i A', strtotime($selectedPatient['created_at'])), ENT_QUOTES, 'UTF-8'); ?></div>
     </div>
+
+    <h4>Send patient SMS</h4>
+    <?php if (!empty($selectedPatient['mobile_number'])): ?>
+    <form method="post" class="form-grid">
+        <input type="hidden" name="csrf_token" value="<?php echo htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8'); ?>">
+        <input type="hidden" name="action" value="send_notification">
+        <input type="hidden" name="patient_id" value="<?php echo (int) $selectedPatient['patient_id']; ?>">
+        <div class="form-field full"><label for="notification_message">Message</label><textarea id="notification_message" name="notification_message" rows="4" required></textarea></div>
+        <div class="form-field full"><button class="button" type="submit">Queue SMS</button><small>The message will be sent exactly as entered by the SMS notification worker.</small></div>
+    </form>
+    <?php else: ?>
+    <p class="empty-state">No mobile number is on file for this patient.</p>
+    <?php endif; ?>
 
     <h4>Appointment History</h4>
     <?php if (!$appointmentHistory): ?><p class="empty-state">No appointments recorded.</p><?php else: ?>

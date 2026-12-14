@@ -10,6 +10,10 @@ if (!$payment || !is_string($payment['gateway_reference']) || !str_starts_with($
     http_response_code(404);
     exit('Test checkout not found.');
 }
+if ($payment['payment_status'] === 'pending' && str_starts_with((string) $payment['notes'], 'Appointment downpayment:')) {
+    http_response_code(410);
+    exit('This old appointment checkout used the local test flow. Configure XENDIT_SECRET_KEY and create a new appointment payment through Xendit.');
+}
 if ($payment['payment_status'] === 'paid') {
     header('Location: history.php?payment=paid');
     exit;

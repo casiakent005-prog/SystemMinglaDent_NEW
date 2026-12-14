@@ -61,7 +61,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['
                                 if (!$updateStmt->rowCount()) {
                                     throw new RuntimeException('Appointment status changed before it could be confirmed.');
                                 }
-                                $patientStmt = $pdo->prepare("SELECT p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
+                                $patientStmt = $pdo->prepare("SELECT p.user_id, p.name, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
                                 $patientStmt->execute([$currentAppointment['patient_id'], $context['clinic_id']]);
                                 $patient = $patientStmt->fetch();
                                 $queuedNotifications = $patient
@@ -91,7 +91,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && in_array($_POST['action'] ?? '', ['
     } else {
         try {
             $pdo->beginTransaction();
-            $currentStmt = $pdo->prepare("SELECT a.appointment_id, a.patient_id, a.appointment_date, p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM appointments a LEFT JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE a.appointment_id = ? AND a.clinic_id = ? AND a.staff_id = ? AND a.status = 'confirmed' LIMIT 1 FOR UPDATE");
+            $currentStmt = $pdo->prepare("SELECT a.appointment_id, a.patient_id, a.appointment_date, p.user_id, p.name, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM appointments a LEFT JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE a.appointment_id = ? AND a.clinic_id = ? AND a.staff_id = ? AND a.status = 'confirmed' LIMIT 1 FOR UPDATE");
             $currentStmt->execute([$appointmentId, $context['clinic_id'], $context['staff_id']]);
             $currentAppointment = $currentStmt->fetch();
 

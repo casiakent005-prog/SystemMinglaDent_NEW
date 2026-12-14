@@ -296,7 +296,7 @@ try {
         $serviceFee['amount'],
     ]);
     $dentistAppointmentId = (int) $pdo->lastInsertId();
-    $pendingContact = row("SELECT p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ?", [$appointment['patient_id']]);
+    $pendingContact = row("SELECT p.user_id, p.name, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ?", [$appointment['patient_id']]);
     $pdo->beginTransaction();
     clinicPortalQueueAppointmentNotice($pdo, $pendingContact, (int) $clinicRow['clinic_id'], $dentistAppointmentId, $dentistAppointmentDate->format('Y-m-d H:i:s'), 'confirmation');
     $pendingSmsCount = (int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'sms'", [$dentistAppointmentId])['total'];
@@ -310,6 +310,7 @@ try {
     $registeredMobile = row("SELECT COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ?", [$appointment['patient_id']])['mobile_number'];
     $confirmationSms = row("SELECT recipient, message FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'confirmation' ORDER BY notification_id DESC LIMIT 1", [$dentistAppointmentId]);
     check($confirmationSms && $confirmationSms['recipient'] === $registeredMobile
+        && str_contains($confirmationSms['message'], $patientRow['name'])
         && str_contains($confirmationSms['message'], $clinicData['clinic_name'])
         && str_contains($confirmationSms['message'], date('M j, Y g:i A', strtotime($dentistAppointmentDate->format('Y-m-d H:i:s'))))
         && str_contains($confirmationSms['message'], 'has been confirmed'), 'Dentist confirmation queues an SMS to the registered mobile with clinic and appointment details');
@@ -320,6 +321,7 @@ try {
     check(row('SELECT status FROM appointments WHERE appointment_id = ?', [$dentistAppointmentId])['status'] === 'completed', 'Assigned dentist can complete their appointment');
     $completionSms = row("SELECT recipient, message FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'completion' ORDER BY notification_id DESC LIMIT 1", [$dentistAppointmentId]);
     check($completionSms && $completionSms['recipient'] === $registeredMobile
+        && str_contains($completionSms['message'], $patientRow['name'])
         && str_contains($completionSms['message'], $clinicData['clinic_name'])
         && str_contains($completionSms['message'], date('M j, Y g:i A', strtotime($dentistAppointmentDate->format('Y-m-d H:i:s'))))
         && str_contains($completionSms['message'], 'successfully completed'), 'Dentist completion queues an SMS to the registered mobile');
@@ -345,9 +347,19 @@ try {
     $adminCompletionSms = row("SELECT recipient, message FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'completion' ORDER BY notification_id DESC LIMIT 1", [$appointment['appointment_id']]);
     check(row('SELECT status FROM appointments WHERE appointment_id = ?', [$appointment['appointment_id']])['status'] === 'completed'
         && $adminCompletionSms && $adminCompletionSms['recipient'] === $registeredMobile
+        && str_contains($adminCompletionSms['message'], $patientRow['name'])
         && str_contains($adminCompletionSms['message'], 'successfully completed'), 'Clinic admin completion queues an SMS to the registered mobile');
     $owner->submit('clinic_admin/appointments.php', ['action' => 'complete', 'appointment_id' => $appointment['appointment_id']]);
     check((int) row("SELECT COUNT(*) AS total FROM notification_queue WHERE appointment_id = ? AND channel = 'sms' AND notification_type = 'completion'", [$appointment['appointment_id']])['total'] === $adminCompletionSmsCountBefore + 1, 'Repeating clinic admin completion does not queue a duplicate SMS');
+    $customSmsMessage = 'Please contact our clinic to confirm your next visit.';
+    $owner->submit('clinic_admin/patients.php', [
+        'action' => 'send_notification',
+        'patient_id' => $appointment['patient_id'],
+        'notification_message' => $customSmsMessage,
+    ]);
+    $customSms = row("SELECT recipient, message FROM notification_queue WHERE patient_user_id = ? AND channel = 'sms' AND notification_type = 'custom' ORDER BY notification_id DESC LIMIT 1", [$patientRow['id']]);
+    check($customSms && $customSms['recipient'] === $registeredMobile
+        && $customSms['message'] === $customSmsMessage, 'Clinic admin queues exact custom SMS content to the selected patient');
     $owner->submit('clinic_dentist/records.php', ['action' => 'create', 'patient_id' => $appointment['patient_id'], 'appointment_id' => $appointment['appointment_id'], 'diagnosis' => $prefix . ' private diagnosis']);
     check(row('SELECT * FROM dental_records WHERE clinic_id = ? AND dentist_user_id = ?', [$clinicRow['clinic_id'], $ownerRow['id']]) !== null, 'Practicing owner saves dental care under the same account');
     $foreignRecord = $secondOwner->request('clinic_dentist/records.php?patient_id=' . $appointment['patient_id']);

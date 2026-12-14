@@ -9,6 +9,16 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || !patientPortalVerifyCsrf()) {
 
 $secretKey = patientPortalPayMongoSecretKey();
 $localTestCheckout = $secretKey === null;
+$xenditSecretKey = patientPortalXenditTestSecretKey();
+$isAppointmentBooking = ($_POST['appointment_booking'] ?? '') === '1';
+if ($isAppointmentBooking && $xenditSecretKey === null) {
+    http_response_code(503);
+    exit('Xendit test checkout is not configured. Add a new xnd_development_ key to config/includes/xendit.local.php or set XENDIT_SECRET_KEY.');
+}
+if ($isAppointmentBooking && !function_exists('curl_init')) {
+    http_response_code(503);
+    exit('Xendit test checkout requires PHP cURL. Enable the cURL extension in XAMPP and restart Apache.');
+}
 if (!$localTestCheckout && !function_exists('curl_init')) {
     http_response_code(503);
     exit('PayMongo test checkout is unavailable. Configure PAYMONGO_SECRET_KEY with a PayMongo test secret (sk_test_...) in the Apache/XAMPP environment, then restart Apache. Live keys are not accepted.');
@@ -16,7 +26,7 @@ if (!$localTestCheckout && !function_exists('curl_init')) {
 
 patientPortalExpireAppointmentReservations($pdo);
 
-if (($_POST['appointment_booking'] ?? '') === '1') {
+if ($isAppointmentBooking) {
     $clinicId = (int) ($_POST['clinic_id'] ?? 0);
     $serviceId = (int) ($_POST['service_id'] ?? 0);
     $staffId = (int) ($_POST['staff_id'] ?? 0);
@@ -130,7 +140,7 @@ if (($_POST['appointment_booking'] ?? '') === '1') {
             throw new RuntimeException('The service fee is too low to calculate a downpayment.');
         }
         $receiptNumber = 'MD-' . date('Ymd') . '-' . strtoupper(bin2hex(random_bytes(6)));
-        $insertPayment = $pdo->prepare("INSERT INTO clinic_payments (clinic_id, patient_id, appointment_id, invoice_id, recorded_by, amount, payment_method, payment_status, receipt_number, notes) VALUES (?, ?, ?, ?, ?, ?, 'gcash', 'pending', ?, 'Appointment downpayment: 20%')");
+        $insertPayment = $pdo->prepare("INSERT INTO clinic_payments (clinic_id, patient_id, appointment_id, invoice_id, recorded_by, amount, payment_method, payment_status, receipt_number, notes) VALUES (?, ?, ?, ?, ?, ?, 'other', 'pending', ?, 'Appointment downpayment: 20%')");
         $insertPayment->execute([$clinicId, $clinicPatientId, $appointmentId, $invoiceId, $patient['user_id'], $downpayment, $receiptNumber]);
         $paymentId = (int) $pdo->lastInsertId();
         clinicPortalAudit($pdo, (int) $patient['user_id'], $clinicId, 'patient.appointment_payment_pending', 'appointment', $appointmentId);
@@ -156,64 +166,126 @@ if (($_POST['appointment_booking'] ?? '') === '1') {
         exit($safeBookingMessage ? $bookingFailure->getMessage() : 'Could not reserve this appointment. Return to the calendar and try again.');
     }
 
-    if ($localTestCheckout) {
-        patientPortalRedirectLocalTestCheckout($pdo, $paymentId, $clinicId);
+    $referenceId = 'mingladent-downpayment-' . $paymentId;
+    $baseUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
+    $paymentReturnUrl = str_starts_with($baseUrl, 'https://')
+        ? $baseUrl . '/payment_return.php?payment_id=' . $paymentId . '&xendit_session=1'
+        : null;
+    $xenditPayload = [
+        'reference_id' => $referenceId,
+        'session_type' => 'PAY',
+        'mode' => 'PAYMENT_LINK',
+        'amount' => $downpayment,
+        'currency' => 'PHP',
+        'country' => 'PH',
+        'capture_method' => 'AUTOMATIC',
+        'locale' => 'en',
+        'description' => mb_substr($service['service_name'] . ' appointment downpayment at ' . $clinicName, 0, 1000),
+        'items' => [[
+            'reference_id' => 'appointment-' . $appointmentId,
+            'type' => 'PHYSICAL_SERVICE',
+            'name' => mb_substr($service['service_name'] . ' appointment downpayment', 0, 255),
+            'description' => mb_substr('20% downpayment for the appointment at ' . $clinicName, 0, 255),
+            'net_unit_amount' => $downpayment,
+            'quantity' => 1,
+            'category' => 'Dental appointment',
+        ]],
+    ];
+    if ($paymentReturnUrl !== null) {
+        $xenditPayload['success_return_url'] = $paymentReturnUrl;
+        $xenditPayload['cancel_return_url'] = $paymentReturnUrl;
+    }
+    $createResult = patientPortalXenditApiRequest(
+        'POST',
+        'https://api.xendit.co/sessions',
+        $xenditSecretKey,
+        $xenditPayload,
+        null
+    );
+    $paymentSessionId = $createResult['data']['payment_session_id'] ?? null;
+
+    if (!$createResult['ok'] || !is_string($paymentSessionId) || !preg_match('/^ps-[a-zA-Z0-9-]{24}$/', $paymentSessionId)) {
+        $createError = (string) ($createResult['error'] ?? 'Missing payment session ID.');
+        error_log('Xendit payment session creation failed (HTTP ' . $createResult['http_code'] . '): ' . $createError);
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare("UPDATE clinic_payments SET payment_status = 'failed', notes = 'Appointment downpayment: Xendit test session could not be created.' WHERE payment_id = ? AND clinic_id = ? AND payment_status = 'pending'");
+        $stmt->execute([$paymentId, $clinicId]);
+        $stmt = $pdo->prepare("UPDATE appointments SET status = 'cancelled' WHERE appointment_id = ? AND clinic_id = ? AND status = 'scheduled'");
+        $stmt->execute([$appointmentId, $clinicId]);
+        $stmt = $pdo->prepare("UPDATE clinic_invoices SET status = 'void' WHERE appointment_id = ? AND clinic_id = ? AND status = 'unpaid'");
+        $stmt->execute([$appointmentId, $clinicId]);
+        $pdo->commit();
+        http_response_code(502);
+        header('Content-Type: text/plain; charset=UTF-8');
+        $permissionHelp = $createResult['http_code'] === 403
+            ? "\nCheck that this development key has Xendit Payments API / Payment Sessions write access."
+            : '';
+        exit('Xendit payment session failed (HTTP ' . $createResult['http_code'] . '): ' . $createError . $permissionHelp . "\nThe unpaid appointment reservation was released; correct the issue and book again.");
     }
 
-    $baseUrl = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off' ? 'https://' : 'http://') . $_SERVER['HTTP_HOST'] . rtrim(dirname($_SERVER['SCRIPT_NAME']), '/\\');
-    $payload = [
-        'data' => [
-            'attributes' => [
-                'line_items' => [[
-                    'currency' => 'PHP',
-                    'amount' => (int) round($downpayment * 100),
-                    'name' => mb_substr($service['service_name'] . ' downpayment', 0, 80),
-                    'quantity' => 1,
-                ]],
-                'payment_method_types' => ['gcash', 'card'],
-                'description' => $clinicName . ' appointment downpayment',
-                'success_url' => $baseUrl . '/payment_return.php?payment_id=' . $paymentId,
-                'cancel_url' => $baseUrl . '/payment_return.php?payment_id=' . $paymentId . '&cancelled=1',
-                'send_email_receipt' => false,
-            ],
-        ],
-    ];
+    $stmt = $pdo->prepare("UPDATE clinic_payments SET gateway_reference = ? WHERE payment_id = ? AND clinic_id = ? AND payment_status = 'pending'");
+    $stmt->execute([$paymentSessionId, $paymentId, $clinicId]);
+    if ($stmt->rowCount() !== 1) {
+        error_log('Could not save Xendit payment session ID for payment ' . $paymentId);
+        http_response_code(409);
+        exit('The Xendit payment session was created, but could not be linked to this booking. Contact the clinic before retrying.');
+    }
 
-    $curl = curl_init('https://api.paymongo.com/v1/checkout_sessions');
-    curl_setopt_array($curl, [
-        CURLOPT_POST => true,
-        CURLOPT_POSTFIELDS => json_encode($payload),
-        CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'Accept: application/json'],
-        CURLOPT_USERPWD => $secretKey . ':',
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 30,
-    ]);
-    $response = curl_exec($curl);
-    $httpStatus = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
-    curl_close($curl);
-    $checkout = $response ? json_decode($response, true) : null;
-    $checkoutUrl = $checkout['data']['attributes']['checkout_url'] ?? null;
-    $checkoutId = $checkout['data']['id'] ?? null;
-
-    if ($httpStatus >= 200 && $httpStatus < 300 && $checkoutUrl && $checkoutId) {
-        $stmt = $pdo->prepare("UPDATE clinic_payments SET gateway_reference = ? WHERE payment_id = ? AND clinic_id = ? AND payment_status = 'pending'");
-        $stmt->execute([$checkoutId, $paymentId, $clinicId]);
-        if ($stmt->rowCount() === 1) {
-            header('Location: ' . $checkoutUrl);
-            exit;
+    $xenditPaymentLinkUrl = patientPortalXenditPaymentLinkUrl($createResult['data']);
+    if ($xenditPaymentLinkUrl === null) {
+        $statusResult = patientPortalXenditApiRequest(
+            'GET',
+            'https://api.xendit.co/sessions/' . rawurlencode($paymentSessionId),
+            $xenditSecretKey,
+            null,
+            null
+        );
+        if ($statusResult['ok']) {
+            $xenditPaymentLinkUrl = patientPortalXenditPaymentLinkUrl($statusResult['data']);
+        } else {
+            error_log('Could not retrieve Xendit hosted checkout URL for ' . $paymentSessionId . ': ' . ($statusResult['error'] ?? 'Unknown error.'));
         }
     }
 
-    $pdo->beginTransaction();
-    $stmt = $pdo->prepare("UPDATE clinic_payments SET payment_status = 'failed', notes = 'PayMongo appointment downpayment checkout could not be created.' WHERE payment_id = ? AND clinic_id = ? AND payment_status = 'pending'");
-    $stmt->execute([$paymentId, $clinicId]);
-    $stmt = $pdo->prepare("UPDATE appointments SET status = 'cancelled' WHERE appointment_id = ? AND clinic_id = ? AND status = 'scheduled'");
-    $stmt->execute([$appointmentId, $clinicId]);
-    $stmt = $pdo->prepare("UPDATE clinic_invoices SET status = 'void' WHERE appointment_id = ? AND clinic_id = ? AND status = 'unpaid'");
-    $stmt->execute([$appointmentId, $clinicId]);
-    $pdo->commit();
-    http_response_code(502);
-    exit('Could not start PayMongo checkout. Your unpaid appointment reservation was released; please try booking again.');
+    if ($xenditPaymentLinkUrl !== null) {
+        if ($paymentReturnUrl !== null) {
+            header('Location: ' . $xenditPaymentLinkUrl);
+            exit;
+        }
+        ?>
+        <!doctype html>
+        <html lang="en">
+        <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Continue to Xendit</title>
+            <style>
+                body{font-family:Arial,sans-serif;background:#f4f7fb;color:#18324b;margin:0;padding:32px}
+                main{max-width:640px;margin:6vh auto;background:#fff;border-radius:12px;padding:28px;box-shadow:0 8px 28px #18324b18}
+                h1{margin-top:0}.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:24px}
+                a{border-radius:6px;padding:11px 16px;font-size:15px;text-decoration:none;background:#087e8b;color:#fff}
+                a.secondary{background:#e8edf2;color:#18324b}
+            </style>
+        </head>
+        <body>
+        <main>
+            <h1>Xendit test checkout is ready</h1>
+            <p>Open the Xendit checkout in a new tab. After paying, return to this tab and check the payment status.</p>
+            <p><strong>Amount due:</strong> ₱<?php echo number_format($downpayment, 2); ?></p>
+            <p><strong>Payment Session ID:</strong> <?php echo patientPortalEscape($paymentSessionId); ?></p>
+            <div class="actions">
+                <a href="<?php echo patientPortalEscape($xenditPaymentLinkUrl); ?>" target="_blank" rel="noopener noreferrer">Open Xendit checkout</a>
+                <a class="secondary" href="payment_return.php?payment_id=<?php echo (int) $paymentId; ?>">Return to MinglaDent / Check payment</a>
+            </div>
+        </main>
+        </body>
+        </html>
+        <?php
+        exit;
+    }
+
+    header('Location: payment_return.php?payment_id=' . $paymentId . '&xendit_test=1');
+    exit;
 }
 
 $invoiceId = (int) ($_POST['invoice_id'] ?? 0);

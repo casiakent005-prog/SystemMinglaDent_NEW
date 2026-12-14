@@ -1,6 +1,6 @@
 # Appointment status notifications
 
-Appointment confirmation and completion SMS are added to the existing `notification_queue`. The clinic admin, assigned dentist, and authorized assistant workflows enqueue the notice in the same database transaction as the status change. Other appointment notifications continue using the existing email channel; the SMS worker suppresses unrelated appointment SMS and stale confirmation/completion notices. The appointment request does not call the SMS provider directly.
+Appointment confirmation and completion SMS are added to the existing `notification_queue`. The clinic admin and assigned dentist workflows enqueue the notice in the same database transaction as the status change. Confirmation texts include the patient's name, appointment date/time, and arrival note; completion texts thank the patient. The clinic admin can also queue an exact custom SMS from the patient details page. The appointment/message request does not call the SMS provider directly.
 
 The CLI worker sends due queue entries:
 
@@ -12,6 +12,6 @@ Configure `TEXTBEE_API_KEY` in the environment available to PHP CLI. TextBee is 
 
 For automatic delivery, run the command periodically with Windows Task Scheduler (for example, once per minute). Ensure the scheduled task has the database and provider environment variables. If email or SMS credentials are not configured, those entries remain pending and the worker reports them as skipped; delivery failures after a provider call are recorded in `notification_queue.last_error`.
 
-On an existing database, back up first and run `php database/migration_update_schema.php` from the project directory to add the `completion` notification type. New installations get this type from `database/patient_platform.sql`.
+On an existing database, back up first and run `php database/migration_update_schema.php` from the project directory to add the `completion` and `custom` notification types. New installations get these types from `database/patient_platform.sql`.
 
 The integration test validates the queued SMS recipient, content, and duplicate protection without contacting TextBee or sending messages to real patients.

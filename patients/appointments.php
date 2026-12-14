@@ -465,8 +465,8 @@ patientPortalStart($patient, 'Appointments', 'appointments');
                 </section>
                 <section class="checkout-step">
                     <span class="checkout-step-number">2</span>
-                    <div><h4>Choose a payment method</h4><p>Continue to PayMongo test checkout and choose GCash or card. Test payments do not charge real money.</p></div>
-                    <span class="payment-method-pills"><span>GCash</span><span>Card</span></span>
+                    <div><h4>Test payment method</h4><p><?php if (!patientPortalXenditTestSecretKey()): ?>Add a new Xendit development key to config/includes/xendit.local.php to enable the sandbox flow.<?php elseif (!function_exists('curl_init')): ?>Enable PHP cURL in XAMPP to run the Xendit sandbox flow.<?php else: ?>Confirm and pay opens Xendit's hosted test checkout with an order summary and the payment methods enabled for your test account. Test transactions do not charge real money.<?php endif; ?></p></div>
+                    <span class="payment-method-pills"><span>Xendit Test</span></span>
                 </section>
                 <section class="checkout-step">
                     <span class="checkout-step-number">3</span>
@@ -495,10 +495,10 @@ patientPortalStart($patient, 'Appointments', 'appointments');
                     <input type="hidden" name="appointment_date" value="<?php echo patientPortalEscape($bookingReview['appointment_date']); ?>">
                     <input type="hidden" name="expected_duration" value="<?php echo (int) $bookingReview['duration']; ?>">
                     <input type="hidden" name="expected_amount" value="<?php echo number_format($bookingReview['total'], 2, '.', ''); ?>">
-                    <button class="button" type="submit"><i class="fas fa-lock"></i> Confirm and pay ₱<?php echo number_format($bookingReview['downpayment'], 2); ?></button>
+                    <button class="button" type="submit" <?php if (!patientPortalXenditTestSecretKey() || !function_exists('curl_init')): ?>disabled<?php endif; ?>><i class="fas fa-lock"></i> Confirm and pay ₱<?php echo number_format($bookingReview['downpayment'], 2); ?></button>
                     <a class="button-link secondary" href="appointments.php?clinic_id=<?php echo (int) $bookingReview['clinic_id']; ?>">Back to calendar</a>
                 </form>
-                <p class="checkout-secure-note"><i class="fas fa-shield-alt"></i> <?php if (patientPortalPayMongoSecretKey()): ?>Payment is processed by PayMongo test checkout. Test payments do not charge real money.<?php else: ?>This server has no PayMongo test key, so Confirm and pay opens the local PayMongo test page. Enter passkey <strong>mingladent-test</strong>. It does not charge real money.<?php endif; ?></p>
+                <p class="checkout-secure-note"><i class="fas fa-shield-alt"></i> <?php if (!patientPortalXenditTestSecretKey()): ?>Xendit test mode is not configured, so payment is disabled. Put a new development key in config/includes/xendit.local.php; that local file is excluded from Git. Appointment payments will not use the PayMongo/local test checkout.<?php elseif (!function_exists('curl_init')): ?>PHP cURL is disabled, so Xendit payment is unavailable. Enable the cURL extension in XAMPP and restart Apache.<?php else: ?>After paying in the Xendit tab, return to the MinglaDent checkout tab and click "Return to MinglaDent / Check payment."<?php endif; ?></p>
             </aside>
         </div>
     <?php else: ?>

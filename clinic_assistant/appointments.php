@@ -145,7 +145,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             try {
                 $pdo->beginTransaction();
-                $currentStmt = $pdo->prepare("SELECT a.appointment_id, a.patient_id, a.appointment_date, a.status AS current_status, p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM appointments a LEFT JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE a.appointment_id = ? AND a.clinic_id = ? LIMIT 1 FOR UPDATE");
+                $currentStmt = $pdo->prepare("SELECT a.appointment_id, a.patient_id, a.appointment_date, a.status AS current_status, p.user_id, p.name, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM appointments a LEFT JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE a.appointment_id = ? AND a.clinic_id = ? LIMIT 1 FOR UPDATE");
                 $currentStmt->execute([$appointmentId, $context['clinic_id']]);
                 $currentAppointment = $currentStmt->fetch();
                 if (!$currentAppointment) {

@@ -65,7 +65,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 if (!$updateStmt->rowCount()) {
                                     throw new RuntimeException('Appointment status changed before it could be confirmed.');
                                 }
-                                $patientStmt = $pdo->prepare("SELECT p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
+                                $patientStmt = $pdo->prepare("SELECT p.user_id, p.name, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM patients p LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE p.patient_id = ? AND p.clinic_id = ? LIMIT 1");
                                 $patientStmt->execute([$currentAppointment['patient_id'], $clinicId]);
                                 $patient = $patientStmt->fetch();
                                 $queuedNotifications = 0;
@@ -110,7 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($action === 'complete') {
         try {
             $pdo->beginTransaction();
-            $stmt = $pdo->prepare("SELECT a.appointment_id, a.patient_id, a.appointment_date, p.user_id, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM appointments a LEFT JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE a.appointment_id = ? AND a.clinic_id = ? AND a.status = 'confirmed' LIMIT 1 FOR UPDATE");
+            $stmt = $pdo->prepare("SELECT a.appointment_id, a.patient_id, a.appointment_date, p.user_id, p.name, p.email, COALESCE(NULLIF(pp.mobile_number, ''), p.phone) AS mobile_number FROM appointments a LEFT JOIN patients p ON p.patient_id = a.patient_id LEFT JOIN patient_profiles pp ON pp.user_id = p.user_id WHERE a.appointment_id = ? AND a.clinic_id = ? AND a.status = 'confirmed' LIMIT 1 FOR UPDATE");
             $stmt->execute([$appointmentId, $clinicId]);
             $appointment = $stmt->fetch();
             if (!$appointment) {

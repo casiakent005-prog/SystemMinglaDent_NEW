@@ -188,12 +188,13 @@ function clinicPortalQueueAppointmentNotice(PDO $pdo, array $patient, int $clini
     $clinicStmt->execute([$clinicId]);
     $clinicName = (string) $clinicStmt->fetchColumn();
     $dateLabel = date('M j, Y g:i A', strtotime($appointmentDate));
+    $patientName = trim((string) ($patient['name'] ?? '')) ?: 'there';
     if ($type === 'cancellation') {
         $message = "Your appointment at {$clinicName} on {$dateLabel} was cancelled.";
     } elseif ($type === 'confirmed') {
-        $message = "Your appointment at {$clinicName} on {$dateLabel} has been confirmed.";
+        $message = "Hello {$patientName}, your appointment at {$clinicName} on {$dateLabel} has been confirmed. Please arrive on time. Thank you!";
     } elseif ($type === 'completed') {
-        $message = "Your appointment at {$clinicName} on {$dateLabel} has been successfully completed.";
+        $message = "Thank you, {$patientName}! Your appointment at {$clinicName} on {$dateLabel} has been successfully completed. We appreciate your visit.";
     } else {
         $message = "Your appointment at {$clinicName} is scheduled for {$dateLabel}.";
     }

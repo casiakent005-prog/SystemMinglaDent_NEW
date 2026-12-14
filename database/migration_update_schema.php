@@ -183,13 +183,15 @@ try {
     )");
     echo "   clinic_ratings table ready.<br><br>";
 
-    // 8. Add a notification type for completed appointments.
+    // 8. Add notification types for completed appointments and custom patient messages.
     echo "8. Updating appointment notification types...<br>";
     if ($pdo->query("SHOW TABLES LIKE 'notification_queue'")->fetchColumn()) {
         $notificationType = $pdo->query("SHOW COLUMNS FROM notification_queue LIKE 'notification_type'")->fetch();
-        if ($notificationType && strpos(strtolower($notificationType['Type']), "'completion'") === false) {
-            $pdo->exec("ALTER TABLE notification_queue MODIFY COLUMN notification_type ENUM('confirmation', 'reminder', 'cancellation', 'reschedule', 'receipt', 'completion') NOT NULL");
-            echo "   - Added completion notifications<br>";
+        if ($notificationType
+            && (strpos(strtolower($notificationType['Type']), "'completion'") === false
+                || strpos(strtolower($notificationType['Type']), "'custom'") === false)) {
+            $pdo->exec("ALTER TABLE notification_queue MODIFY COLUMN notification_type ENUM('confirmation', 'reminder', 'cancellation', 'reschedule', 'receipt', 'completion', 'custom') NOT NULL");
+            echo "   - Added completion and custom message notifications<br>";
         }
     }
 

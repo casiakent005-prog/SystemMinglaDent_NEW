@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/../clinic_portal/bootstrap.php';
+require_once __DIR__ . '/../config/includes/xendit_helper.php';
 
 define('PATIENT_APPOINTMENT_DOWNPAYMENT_RATE', 0.20);
 
@@ -208,6 +209,81 @@ function patientPortalPayMongoSecretKey(): ?string
     return is_string($secretKey) && str_starts_with($secretKey, 'sk_test_')
         ? $secretKey
         : null;
+}
+
+function patientPortalRecordVerifiedPayment(PDO $pdo, array $payment, int $userId, string $referenceNumber): bool
+{
+    $pdo->beginTransaction();
+    try {
+        $lockInvoice = $pdo->prepare('SELECT amount FROM clinic_invoices WHERE invoice_id = ? AND clinic_id = ? FOR UPDATE');
+        $lockInvoice->execute([$payment['invoice_id'], $payment['clinic_id']]);
+        $invoiceAmount = $lockInvoice->fetchColumn();
+        if ($invoiceAmount === false) {
+            $pdo->rollBack();
+            return false;
+        }
+
+        $sumStmt = $pdo->prepare("SELECT COALESCE(SUM(amount), 0) FROM clinic_payments WHERE invoice_id = ? AND payment_status = 'paid'");
+        $sumStmt->execute([$payment['invoice_id']]);
+        $paidBefore = (float) $sumStmt->fetchColumn();
+        if ((float) $invoiceAmount < $paidBefore + (float) $payment['amount'] - 0.001) {
+            $pdo->rollBack();
+            return false;
+        }
+
+        $updatePayment = $pdo->prepare("UPDATE clinic_payments SET payment_status = 'paid', reference_number = ?, paid_at = NOW() WHERE payment_id = ? AND payment_status = 'pending'");
+        $updatePayment->execute([$referenceNumber, $payment['payment_id']]);
+        if ($updatePayment->rowCount() !== 1) {
+            $pdo->rollBack();
+            return false;
+        }
+
+        $totalPaid = $paidBefore + (float) $payment['amount'];
+        $invoiceStatus = $totalPaid >= (float) $invoiceAmount - 0.001 ? 'paid' : 'partial';
+        $updateInvoice = $pdo->prepare('UPDATE clinic_invoices SET status = ? WHERE invoice_id = ? AND clinic_id = ?');
+        $updateInvoice->execute([$invoiceStatus, $payment['invoice_id'], $payment['clinic_id']]);
+
+        $patientStmt = $pdo->prepare('SELECT user_id, email, phone AS mobile_number FROM patients WHERE patient_id = ? AND clinic_id = ? LIMIT 1');
+        $patientStmt->execute([$payment['patient_id'], $payment['clinic_id']]);
+        $patientContact = $patientStmt->fetch();
+        if ($patientContact) {
+            $noticeStmt = $pdo->prepare("INSERT INTO notification_queue (clinic_id, patient_user_id, appointment_id, channel, notification_type, recipient, message, send_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())");
+            if (str_starts_with((string) $payment['notes'], 'Appointment downpayment:') && $payment['appointment_id']) {
+                $appointmentStmt = $pdo->prepare('SELECT appointment_date FROM appointments WHERE appointment_id = ? AND clinic_id = ? LIMIT 1');
+                $appointmentStmt->execute([$payment['appointment_id'], $payment['clinic_id']]);
+                $appointmentDate = $appointmentStmt->fetchColumn();
+                if ($appointmentDate) {
+                    $message = 'Your appointment request for ' . date('F j, Y g:i A', strtotime($appointmentDate)) . ' and downpayment were received.';
+                    foreach ([['email', $patientContact['email']], ['sms', $patientContact['mobile_number']]] as [$channel, $recipient]) {
+                        if ($recipient) {
+                            $noticeStmt->execute([$payment['clinic_id'], $patientContact['user_id'], $payment['appointment_id'], $channel, 'confirmation', $recipient, $message]);
+                        }
+                    }
+                }
+            }
+
+            $receiptStmt = $pdo->prepare("INSERT INTO notification_queue (clinic_id, patient_user_id, appointment_id, channel, notification_type, recipient, message, send_at) VALUES (?, ?, NULL, ?, 'receipt', ?, ?, NOW())");
+            foreach ([['email', $patientContact['email']], ['sms', $patientContact['mobile_number']]] as [$channel, $recipient]) {
+                if ($recipient) {
+                    $receiptStmt->execute([$payment['clinic_id'], $patientContact['user_id'], $channel, $recipient, 'Online payment received. Receipt ' . $payment['receipt_number'] . ' is available in your MinglaDent patient history.']);
+                }
+            }
+        }
+
+        $pdo->commit();
+    } catch (Throwable $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $exception;
+    }
+
+    clinicPortalAudit($pdo, $userId, (int) $payment['clinic_id'], 'patient.online_payment_verified', 'payment', (int) $payment['payment_id']);
+    if (str_starts_with((string) $payment['notes'], 'Appointment downpayment:') && $payment['appointment_id']) {
+        clinicPortalAudit($pdo, $userId, (int) $payment['clinic_id'], 'patient.appointment_downpayment_paid', 'appointment', (int) $payment['appointment_id']);
+    }
+
+    return true;
 }
 
 function patientPortalContext(): array

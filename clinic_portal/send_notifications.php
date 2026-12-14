@@ -5,12 +5,13 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/../database/config.php';
+require_once __DIR__ . '/../config/includes/sms_helper.php';
 
 $suppressSms = $pdo->prepare("UPDATE notification_queue n
     LEFT JOIN appointments a ON a.appointment_id = n.appointment_id
-    SET n.status = 'failed', n.last_error = 'Suppressed: SMS is limited to confirmed/completed appointments and payment receipts.'
+    SET n.status = 'failed', n.last_error = 'Suppressed: SMS type or appointment state is not allowed.'
     WHERE n.status = 'pending' AND n.channel = 'sms' AND (
-        n.notification_type NOT IN ('confirmation', 'completion', 'receipt')
+        n.notification_type NOT IN ('confirmation', 'completion', 'receipt', 'custom')
         OR (n.notification_type = 'confirmation' AND (
             a.appointment_id IS NULL OR a.status <> 'confirmed' OR a.appointment_date <= NOW()
             OR n.message NOT LIKE '%has been confirmed%'
@@ -18,6 +19,9 @@ $suppressSms = $pdo->prepare("UPDATE notification_queue n
         OR (n.notification_type = 'completion' AND (
             a.appointment_id IS NULL OR a.status <> 'completed'
             OR n.message NOT LIKE '%successfully completed%'
+        ))
+        OR (n.notification_type = 'custom' AND (
+            n.appointment_id IS NOT NULL OR n.message = ''
         ))
     )");
 $suppressSms->execute();
@@ -74,26 +78,9 @@ foreach ($notifications as $notification) {
         $fromNumber = getenv('TWILIO_FROM_NUMBER');
         $smsRecipient = clinicPortalSmsRecipient((string) $notification['recipient']);
         if ($textbeeApiKey && function_exists('curl_init')) {
-            $curl = curl_init('https://api.textbee.dev/api/v1/gateway/send-sms');
-            curl_setopt_array($curl, [
-                CURLOPT_POST => true,
-                CURLOPT_POSTFIELDS => json_encode([
-                    'recipients' => [$smsRecipient],
-                    'message' => $notification['message'],
-                ]),
-                CURLOPT_HTTPHEADER => [
-                    'x-api-key: ' . $textbeeApiKey,
-                    'Content-Type: application/json',
-                ],
-                CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 20,
-            ]);
-            $response = curl_exec($curl);
-            $httpStatus = (int) curl_getinfo($curl, CURLINFO_HTTP_CODE);
-            $curlError = curl_error($curl);
-            curl_close($curl);
-            $delivered = $response !== false && $httpStatus >= 200 && $httpStatus < 300;
-            $error = $delivered ? null : ($curlError ?: 'TextBee returned HTTP ' . $httpStatus . '.');
+            $result = sendTextBeeSMS($smsRecipient, (string) $notification['message']);
+            $delivered = $result['success'];
+            $error = $delivered ? null : ($result['error'] ?: 'TextBee SMS delivery failed.');
         } elseif ($accountSid && $authToken && $fromNumber && function_exists('curl_init')) {
             $curl = curl_init('https://api.twilio.com/2010-04-01/Accounts/' . rawurlencode($accountSid) . '/Messages.json');
             curl_setopt_array($curl, [

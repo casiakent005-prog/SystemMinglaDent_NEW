@@ -98,7 +98,7 @@ CREATE TABLE IF NOT EXISTS notification_queue (
     patient_user_id INT NULL,
     appointment_id INT NULL,
     channel ENUM('email', 'sms') NOT NULL,
-    notification_type ENUM('confirmation', 'reminder', 'cancellation', 'reschedule', 'receipt', 'completion') NOT NULL,
+    notification_type ENUM('confirmation', 'reminder', 'cancellation', 'reschedule', 'receipt', 'completion', 'custom') NOT NULL,
     recipient VARCHAR(255) NOT NULL,
     message TEXT NOT NULL,
     send_at DATETIME NOT NULL,
